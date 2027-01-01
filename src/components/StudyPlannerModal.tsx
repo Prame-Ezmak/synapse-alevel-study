@@ -36,6 +36,8 @@ import {
 import { buildDailyMixedQuiz } from '../services/quizEngine';
 import { RichMathText } from './MathDisplay';
 import { BilingualMeaningBlock, VocabAudioControls } from './SpeakButton';
+import { VocabDrillPanel } from './VocabDrillPanel';
+import { VocabPodcastPlayer } from './VocabPodcastPlayer';
 
 interface StudyPlannerModalProps {
   nodes: StudyNode[];
@@ -70,7 +72,7 @@ export function StudyPlannerModal({
   onNavigateNode,
   onClose,
 }: StudyPlannerModalProps) {
-  const [activeTab, setActiveTab] = useState<'vocab' | 'quiz' | 'topics' | 'mistakes'>('vocab');
+  const [activeTab, setActiveTab] = useState<'vocab' | 'drill' | 'podcast' | 'quiz' | 'topics' | 'mistakes'>('vocab');
   const [editingDates, setEditingDates] = useState(false);
 
   // Vocab SM-2 queue state
@@ -291,6 +293,14 @@ export function StudyPlannerModal({
                 label: `SM-2 Vocab Queue (${dailyVocab.todayQueue.length})`,
               },
               {
+                id: 'drill',
+                label: 'Vocab Drill (คำดื้อ)',
+              },
+              {
+                id: 'podcast',
+                label: 'Vocab Podcast',
+              },
+              {
                 id: 'quiz',
                 label: 'Daily Mock Quiz',
               },
@@ -466,6 +476,24 @@ export function StudyPlannerModal({
                 </div>
               )}
             </div>
+          )}
+
+          {activeTab === 'drill' && (
+            <VocabDrillPanel
+              scopedCards={flashcards}
+              allCards={flashcards}
+              scopeLabel="All English Decks"
+              nodes={nodes}
+              onUpdateCard={onUpdateCard}
+              onRecordMistake={onRecordMistake}
+            />
+          )}
+
+          {activeTab === 'podcast' && (
+            <VocabPodcastPlayer
+              cards={dailyVocab.todayQueue.length > 0 ? dailyVocab.todayQueue : flashcards}
+              scopeLabel={dailyVocab.todayQueue.length > 0 ? "Today's SM-2 Queue" : 'All Cards'}
+            />
           )}
 
           {activeTab === 'quiz' && (

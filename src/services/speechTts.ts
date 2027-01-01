@@ -105,6 +105,9 @@ export function speakText(
     if (synth.speaking || synth.pending) {
       synth.cancel();
     }
+    if (synth.paused) {
+      synth.resume();
+    }
 
     const utter = new SpeechSynthesisUtterance(clean);
     utter.lang = lang;
@@ -162,4 +165,35 @@ export function speakVocabCard(
     onStart: callbacks?.onStart,
     onEnd: callbacks?.onEnd,
   });
+}
+
+/** Promise wrapper around speakText for sequenced Podcast playback. */
+export function speakAsync(
+  rawText: string,
+  options?: { accent?: TtsAccent; rate?: number; lang?: string }
+): Promise<void> {
+  return new Promise((resolve) => {
+    const started = speakText(rawText, {
+      accent: options?.accent,
+      rate: options?.rate,
+      lang: options?.lang,
+      onEnd: resolve,
+    });
+    if (!started) resolve();
+  });
+}
+
+/** Extracts natural Thai meaning text for Thai TTS (strips POS tags like "(adj.)" and separates slashes). */
+export function extractThaiMeaningForSpeech(meaning: string): string {
+  const parts = meaning
+    .split(/\s+—\s+/)
+    .map((p) => p.trim())
+    .filter((p) => /[\u0E00-\u0E7F]/.test(p));
+  const primary = parts.length > 0 ? parts[0] : meaning;
+  return primary
+    .replace(/^\([^)]+\)\s*/g, '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s*\/\s*/g, ', ')
+    .replace(/\s*\|\s*/g, ', ')
+    .trim();
 }

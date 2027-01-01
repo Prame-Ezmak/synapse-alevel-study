@@ -225,3 +225,73 @@ export function buildDailyMixedQuiz(params: {
   const engPicked = buildVocabQuizQuestions(engCards, engCards, 2, roundSeed + 99);
   return deterministicPick([...stemPicked, ...engPicked], roundSeed + 7).slice(0, count);
 }
+
+/** Ranks flashcards so frequently missed ("Again"/Leech) & due unmastered cards drill first. */
+export function getPrioritizedLeechCards(
+  cards: Flashcard[],
+  onlyWeak = true,
+  now = Date.now()
+): { prioritized: Flashcard[]; leechCount: number; learningCount: number } {
+  const repeatedFailed = cards.filter(
+    (c) => c.status === 'still_learning' && c.reviewCount > 0
+  );
+  const overdueOrLearning = cards.filter(
+    (c) =>
+      c.status === 'still_learning' ||
+      (c.nextReviewAt !== undefined && c.nextReviewAt <= now)
+  );
+
+  const seen = new Set<string>();
+  const prioritized: Flashcard[] = [];
+  for (const list of [repeatedFailed, overdueOrLearning, ...(onlyWeak ? [] : [cards])]) {
+    for (const c of list) {
+      if (!seen.has(c.id)) {
+        seen.add(c.id);
+        prioritized.push(c);
+      }
+    }
+  }
+
+  return {
+    prioritized: prioritized.length > 0 ? prioritized : cards,
+    leechCount: repeatedFailed.length,
+    learningCount: overdueOrLearning.length,
+  };
+}
+
+/** Builds a targeted 4-option Drill session focusing on Leech / Still-Learning words. */
+export function buildLeechVocabDrill(params: {
+  scopedCards: Flashcard[];
+  allCards: Flashcard[];
+  onlyWeak?: boolean;
+  count?: number;
+  roundSeed?: number;
+}): {
+  questions: PracticeQuestion[];
+  leechCount: number;
+  learningCount: number;
+} {
+  const {
+    scopedCards,
+    allCards,
+    onlyWeak = true,
+    count = 8,
+    roundSeed = Date.now(),
+  } = params;
+
+  const { prioritized, leechCount, learningCount } = getPrioritizedLeechCards(
+    scopedCards,
+    onlyWeak
+  );
+
+  // Mix top prioritized batch gently so each round isn't identical while still emphasizing leeches
+  const topWindow = prioritized.slice(0, Math.max(count * 3, 24));
+  const questions = buildVocabQuizQuestions(
+    topWindow,
+    allCards.length >= 12 ? allCards : scopedCards,
+    count,
+    roundSeed
+  );
+
+  return { questions, leechCount, learningCount };
+}

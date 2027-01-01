@@ -1016,6 +1016,7 @@ export function App() {
               flashcards: prev.flashcards.map((c) => (c.id === card.id ? card : c)),
             }))
           }
+          onRecordMistake={handleRecordMistake}
           onNavigateNode={openWorkspaceForNode}
           onClose={() => setShowFlashcardModal(false)}
         />

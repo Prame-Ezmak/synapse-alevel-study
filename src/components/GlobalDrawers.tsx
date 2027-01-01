@@ -14,7 +14,13 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { Flashcard, FormulaEntry, StudyNode, WorkspaceSnapshot } from '../types/study';
+import type {
+  Flashcard,
+  FormulaEntry,
+  MistakeEntry,
+  StudyNode,
+  WorkspaceSnapshot,
+} from '../types/study';
 import { SUBJECT_METAS } from '../data/seedData';
 import { buildEnglishChapterDecks } from '../services/vocabLookup';
 import {
@@ -26,6 +32,8 @@ import {
 } from '../services/spacedRepetition';
 import { MathBlock, RichMathText } from './MathDisplay';
 import { BilingualMeaningBlock, VocabAudioControls } from './SpeakButton';
+import { VocabDrillPanel } from './VocabDrillPanel';
+import { VocabPodcastPlayer } from './VocabPodcastPlayer';
 
 interface GlobalFormulaVaultModalProps {
   formulas: FormulaEntry[];
@@ -181,6 +189,7 @@ interface GlobalFlashcardsModalProps {
   nodes: StudyNode[];
   activeNodeId?: string | null;
   onUpdateCard: (card: Flashcard) => void;
+  onRecordMistake?: (mistake: Omit<MistakeEntry, 'id' | 'createdAt'>) => void;
   onNavigateNode?: (nodeId: string) => void;
   onClose: () => void;
 }
@@ -190,6 +199,7 @@ export function GlobalFlashcardsModal({
   nodes,
   activeNodeId,
   onUpdateCard,
+  onRecordMistake,
   onNavigateNode,
   onClose,
 }: GlobalFlashcardsModalProps) {
@@ -213,6 +223,7 @@ export function GlobalFlashcardsModal({
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [onlyLearning, setOnlyLearning] = useState(false);
+  const [deckMode, setDeckMode] = useState<'flip' | 'drill' | 'podcast'>('flip');
 
   const nodeTitleMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -280,7 +291,29 @@ export function GlobalFlashcardsModal({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-lg bg-[var(--bg-canvas)] p-0.5 border border-[var(--border-subtle)] text-[11px]">
+              {(
+                [
+                  { id: 'flip', label: 'Flip Cards' },
+                  { id: 'drill', label: 'Vocab Drill' },
+                  { id: 'podcast', label: 'Podcast Loop' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setDeckMode(m.id)}
+                  className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                    deckMode === m.id
+                      ? 'bg-rose-500 text-white font-semibold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
             {selectedChapterId !== 'all' && onNavigateNode && (
               <button
                 type="button"
@@ -294,19 +327,21 @@ export function GlobalFlashcardsModal({
                 <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
               </button>
             )}
-            <label className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={onlyLearning}
-                onChange={(e) => {
-                  setOnlyLearning(e.target.checked);
-                  setIdx(0);
-                  setFlipped(false);
-                }}
-                className="accent-rose-500 cursor-pointer"
-              />
-              Due only
-            </label>
+            {deckMode === 'flip' && (
+              <label className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={onlyLearning}
+                  onChange={(e) => {
+                    setOnlyLearning(e.target.checked);
+                    setIdx(0);
+                    setFlipped(false);
+                  }}
+                  className="accent-rose-500 cursor-pointer"
+                />
+                Due only
+              </label>
+            )}
             <button
               type="button"
               aria-label="Close Flashcards"
@@ -409,7 +444,33 @@ export function GlobalFlashcardsModal({
           </div>
         )}
 
-        {card ? (
+        {deckMode === 'drill' ? (
+          <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+            <VocabDrillPanel
+              scopedCards={chapterScopedCards}
+              allCards={flashcards}
+              scopeLabel={
+                selectedChapterId === 'all'
+                  ? 'All Chapters'
+                  : nodeTitleMap.get(selectedChapterId) || 'Chapter'
+              }
+              nodes={nodes}
+              onUpdateCard={onUpdateCard}
+              onRecordMistake={onRecordMistake}
+            />
+          </div>
+        ) : deckMode === 'podcast' ? (
+          <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+            <VocabPodcastPlayer
+              cards={chapterScopedCards}
+              scopeLabel={
+                selectedChapterId === 'all'
+                  ? 'All Chapters'
+                  : nodeTitleMap.get(selectedChapterId) || 'Chapter'
+              }
+            />
+          </div>
+        ) : card ? (
           <>
             <VocabAudioControls
               word={card.word}
