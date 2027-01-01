@@ -11,12 +11,15 @@ import type { Flashcard } from '../types/study';
 import {
   extractThaiMeaningForSpeech,
   loadTtsPrefs,
+  runAudioSelfTest,
   saveTtsPrefs,
   speakAsync,
   stopSpeaking,
+  unlockAudioForGesture,
   type TtsAccent,
 } from '../services/speechTts';
-import { BilingualMeaningBlock } from './SpeakButton';
+import { prefetchDictionaryAudio } from '../services/vocabLookup';
+import { AudioDiagnosticBanner, BilingualMeaningBlock } from './SpeakButton';
 
 interface VocabPodcastPlayerProps {
   cards: Flashcard[];
@@ -82,6 +85,13 @@ export function VocabPodcastPlayer({ cards, scopeLabel }: VocabPodcastPlayerProp
     };
   }, []);
 
+  useEffect(() => {
+    const upcoming = [0, 1, 2, 3]
+      .map((offset) => playlist[(safeIdx + offset) % Math.max(1, playlist.length)]?.word)
+      .filter((w): w is string => Boolean(w));
+    if (upcoming.length > 0) prefetchDictionaryAudio(upcoming);
+  }, [playlist, safeIdx]);
+
   // Main sequenced Podcast loop: Speak EN (1x or 2x) -> Recall Pause -> Reveal & Speak TH -> Next Track
   useEffect(() => {
     if (!playing || !activeCard) return;
@@ -130,9 +140,9 @@ export function VocabPodcastPlayer({ cards, scopeLabel }: VocabPodcastPlayerProp
 
     void runSequence();
 
+    // Only invalidate in-flight async sequence on track advance; unmount/stopPlayback handles stopSpeaking()
     return () => {
       runIdRef.current += 1;
-      stopSpeaking();
     };
   }, [
     playing,
@@ -259,8 +269,18 @@ export function VocabPodcastPlayer({ cards, scopeLabel }: VocabPodcastPlayerProp
           >
             + ประโยค
           </button>
+          <button
+            type="button"
+            onClick={() => void runAudioSelfTest()}
+            title="ทดสอบลำโพง + เสียงอ่านคำศัพท์และเสียงภาษาไทย"
+            className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 light:text-amber-800 border border-amber-400/35 cursor-pointer"
+          >
+            ทดสอบเสียง
+          </button>
         </div>
       </div>
+
+      <AudioDiagnosticBanner />
 
       {/* Active Now-Playing Podcast Card */}
       {activeCard && (
@@ -314,11 +334,13 @@ export function VocabPodcastPlayer({ cards, scopeLabel }: VocabPodcastPlayerProp
             <button
               type="button"
               aria-label="Previous vocabulary track"
-              onClick={() =>
+              onClick={() => {
+                unlockAudioForGesture({ primeSpeech: true });
+                stopSpeaking();
                 setTrackIdx((prev) =>
                   prev <= 0 ? Math.max(0, playlist.length - 1) : prev - 1
-                )
-              }
+                );
+              }}
               className="p-2.5 rounded-full bg-[var(--bg-card)] hover:bg-[var(--bg-card-hover)] text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer"
             >
               <SkipBack className="w-4 h-4" />
@@ -329,6 +351,7 @@ export function VocabPodcastPlayer({ cards, scopeLabel }: VocabPodcastPlayerProp
               aria-label={playing ? 'Pause vocab podcast' : 'Play vocab podcast'}
               aria-pressed={playing}
               onClick={() => {
+                unlockAudioForGesture({ primeSpeech: true });
                 if (playing) {
                   stopPlayback();
                 } else {
@@ -357,11 +380,13 @@ export function VocabPodcastPlayer({ cards, scopeLabel }: VocabPodcastPlayerProp
             <button
               type="button"
               aria-label="Next vocabulary track"
-              onClick={() =>
+              onClick={() => {
+                unlockAudioForGesture({ primeSpeech: true });
+                stopSpeaking();
                 setTrackIdx((prev) =>
                   playlist.length > 1 ? (prev + 1) % playlist.length : 0
-                )
-              }
+                );
+              }}
               className="p-2.5 rounded-full bg-[var(--bg-card)] hover:bg-[var(--bg-card-hover)] text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer"
             >
               <SkipForward className="w-4 h-4" />
@@ -381,7 +406,11 @@ export function VocabPodcastPlayer({ cards, scopeLabel }: VocabPodcastPlayerProp
             <button
               key={item.id}
               type="button"
-              onClick={() => setTrackIdx(idx)}
+              onClick={() => {
+                unlockAudioForGesture({ primeSpeech: true });
+                stopSpeaking();
+                setTrackIdx(idx);
+              }}
               className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                 isCurrent
                   ? 'bg-violet-500/20 text-violet-200 light:text-violet-900 border border-violet-400/35 font-semibold'

@@ -23,6 +23,12 @@ export function hasBilingualMeaning(meaning: string): boolean {
   return hasThaiText(meaning) && hasEnglishDefinitionText(meaning);
 }
 
+export interface DictAudioUrls {
+  us?: string;
+  uk?: string;
+  any?: string;
+}
+
 interface DictEntryData {
   word: string;
   phonetic?: string;
@@ -30,29 +36,77 @@ interface DictEntryData {
   definition?: string;
   synonyms: string[];
   example?: string;
+  audioUrls?: DictAudioUrls;
 }
 
-async function fetchEnglishDictionary(query: string): Promise<DictEntryData | null> {
-  const cleaned = query
+const dictAudioCache = new Map<string, DictAudioUrls | null>();
+const dictAudioInFlight = new Map<string, Promise<DictAudioUrls | null>>();
+
+export function normalizeLookupWord(query: string): string {
+  return query
     .split('/')[0]
     .replace(/\([^)]*\)/g, '')
     .replace(/^[-•*\d.)\s]+/, '')
-    .trim();
+    .trim()
+    .toLowerCase();
+}
+
+function extractAudioUrls(
+  phonetics?: Array<{ text?: string; audio?: string }>
+): DictAudioUrls | undefined {
+  if (!Array.isArray(phonetics)) return undefined;
+  const urls: DictAudioUrls = {};
+  for (const p of phonetics) {
+    const raw = typeof p?.audio === 'string' ? p.audio.trim() : '';
+    if (!raw) continue;
+    const normalized = raw.startsWith('//') ? `https:${raw}` : raw;
+    if (!urls.any) urls.any = normalized;
+    if (/(?:-|_)us(?:\.|-|_)/i.test(normalized) && !urls.us) urls.us = normalized;
+    if (/(?:-|_|)(?:uk|gb)(?:\.|-|_)/i.test(normalized) && !urls.uk) urls.uk = normalized;
+  }
+  return urls.any ? urls : undefined;
+}
+
+export function selectAudioUrlForAccent(
+  urls: DictAudioUrls | null | undefined,
+  accent: 'en-US' | 'en-GB'
+): string | null {
+  if (!urls) return null;
+  if (accent === 'en-GB') return urls.uk || urls.any || urls.us || null;
+  return urls.us || urls.any || urls.uk || null;
+}
+
+export function getCachedDictionaryAudioUrl(
+  rawWord: string,
+  accent: 'en-US' | 'en-GB'
+): string | null | undefined {
+  const key = normalizeLookupWord(rawWord);
+  if (!key) return null;
+  if (!dictAudioCache.has(key)) return undefined;
+  return selectAudioUrlForAccent(dictAudioCache.get(key), accent);
+}
+
+async function fetchEnglishDictionary(query: string): Promise<DictEntryData | null> {
+  const cleaned = normalizeLookupWord(query);
   if (!cleaned) return null;
 
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 4500);
+    const timer = window.setTimeout(() => controller.abort(), 4000);
     const res = await fetch(
-      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(cleaned.toLowerCase())}`,
+      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(cleaned)}`,
       { signal: controller.signal }
     );
     window.clearTimeout(timer);
-    if (!res.ok) return null;
+    if (!res.ok) {
+      dictAudioCache.set(cleaned, null);
+      return null;
+    }
 
     const data = (await res.json()) as Array<{
       word?: string;
       phonetic?: string;
+      phonetics?: Array<{ text?: string; audio?: string }>;
       meanings?: Array<{
         partOfSpeech?: string;
         synonyms?: string[];
@@ -65,6 +119,9 @@ async function fetchEnglishDictionary(query: string): Promise<DictEntryData | nu
     }>;
 
     const entry = data?.[0];
+    const audioUrls = extractAudioUrls(entry?.phonetics);
+    dictAudioCache.set(cleaned, audioUrls || null);
+
     const firstMeaning = entry?.meanings?.[0];
     const firstDef = firstMeaning?.definitions?.[0];
     const collectedSynonyms = new Set<string>();
@@ -83,9 +140,51 @@ async function fetchEnglishDictionary(query: string): Promise<DictEntryData | nu
       definition: firstDef.definition,
       synonyms: Array.from(collectedSynonyms).slice(0, 6),
       example: firstDef.example,
+      audioUrls,
     };
   } catch {
     return null;
+  }
+}
+
+export async function fetchDictionaryAudioUrl(
+  rawWord: string,
+  accent: 'en-US' | 'en-GB',
+  timeoutMs = 1300
+): Promise<string | null> {
+  const key = normalizeLookupWord(rawWord);
+  if (!key || !/^[a-z][a-z\s'-]{0,36}$/i.test(key) || key.split(/\s+/).length > 2) {
+    return null;
+  }
+  if (dictAudioCache.has(key)) {
+    return selectAudioUrlForAccent(dictAudioCache.get(key), accent);
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return null;
+  }
+
+  let pending = dictAudioInFlight.get(key);
+  if (!pending) {
+    pending = fetchEnglishDictionary(key)
+      .then((entry) => entry?.audioUrls || dictAudioCache.get(key) || null)
+      .finally(() => dictAudioInFlight.delete(key));
+    dictAudioInFlight.set(key, pending);
+  }
+
+  const urls = await Promise.race<DictAudioUrls | null>([
+    pending,
+    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
+  ]);
+  return selectAudioUrlForAccent(urls, accent);
+}
+
+export function prefetchDictionaryAudio(words: string[]): void {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  for (const w of words.slice(0, 4)) {
+    const key = normalizeLookupWord(w);
+    if (!key || dictAudioCache.has(key) || dictAudioInFlight.has(key)) continue;
+    if (!/^[a-z][a-z\s'-]{0,36}$/i.test(key) || key.split(/\s+/).length > 2) continue;
+    void fetchDictionaryAudioUrl(key, 'en-US', 3500);
   }
 }
 

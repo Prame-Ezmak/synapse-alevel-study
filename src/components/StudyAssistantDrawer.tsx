@@ -18,7 +18,7 @@ import {
   type PendingDrill,
 } from '../services/studyAssistant';
 import { RichMathText } from './MathDisplay';
-import { SpeakButton } from './SpeakButton';
+import { AudioDiagnosticBanner, SpeakButton } from './SpeakButton';
 
 interface StudyAssistantDrawerProps {
   snapshot: WorkspaceSnapshot;
@@ -281,6 +281,7 @@ export function StudyAssistantDrawer({
 
         {/* Messages Thread */}
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+          <AudioDiagnosticBanner />
           {messages.map((msg, idx) => {
             const isUser = msg.role === 'user';
             const isLatest = idx === messages.length - 1;

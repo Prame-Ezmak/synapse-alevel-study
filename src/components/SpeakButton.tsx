@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
-import { Languages, Volume2 } from 'lucide-react';
+import { AlertCircle, Languages, Volume2, X } from 'lucide-react';
 import type { Flashcard } from '../types/study';
 import {
+  clearSpeechStatusIssue,
   loadTtsPrefs,
+  runAudioSelfTest,
   saveTtsPrefs,
   speakText,
   stopSpeaking,
+  subscribeSpeechStatus,
+  unlockAudioForGesture,
+  type SpeechStatus,
   type TtsAccent,
   type TtsPrefs,
 } from '../services/speechTts';
 import {
   enrichFlashcardBilingual,
+  getCachedDictionaryAudioUrl,
   hasBilingualMeaning,
   hasEnglishDefinitionText,
   hasThaiText,
+  prefetchDictionaryAudio,
 } from '../services/vocabLookup';
 
 interface SpeakButtonProps {
@@ -49,6 +56,13 @@ export function SpeakButton({
       return;
     }
     const payload = secondaryText ? `${text}. ${secondaryText}` : text;
+    const resolvedAccent = accent || loadTtsPrefs().accent;
+    const mayNeedAsyncPrime =
+      !secondaryText &&
+      !hasThaiText(text) &&
+      getCachedDictionaryAudioUrl(text, resolvedAccent) === undefined;
+    unlockAudioForGesture({ primeSpeech: mayNeedAsyncPrime });
+    setSpeaking(true);
     speakText(payload, {
       accent,
       rate,
@@ -132,6 +146,57 @@ export function BilingualMeaningBlock({
   );
 }
 
+export function AudioDiagnosticBanner({ className = '' }: { className?: string }) {
+  const [status, setStatus] = useState<SpeechStatus | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  useEffect(() => {
+    return subscribeSpeechStatus((next) => setStatus(next));
+  }, []);
+
+  if (!status || status.ok || !status.message) return null;
+
+  return (
+    <div
+      role="status"
+      className={`rounded-xl border border-amber-400/40 bg-amber-500/12 px-3 py-2 text-[11px] text-amber-200 light:text-amber-900 space-y-1.5 ${className}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-1.5 leading-relaxed">
+          <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{status.message}</span>
+        </div>
+        <button
+          type="button"
+          onClick={clearSpeechStatusIssue}
+          aria-label="Dismiss audio diagnostic notice"
+          className="p-0.5 rounded hover:bg-amber-500/20 text-amber-300 light:text-amber-800 cursor-pointer shrink-0"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-amber-300/90 light:text-amber-800">
+        <span>
+          เสียงในระบบ: {status.voiceCount} • EN: {status.hasEnglishVoice ? 'พร้อม' : 'ใช้ MP3'} • TH:{' '}
+          {status.hasThaiVoice ? 'พร้อม' : 'ยังไม่พบ'}
+          {status.isStandalonePwa ? ' • โหมด PWA' : ''}
+        </span>
+        <button
+          type="button"
+          disabled={testing}
+          onClick={() => {
+            setTesting(true);
+            void runAudioSelfTest().finally(() => setTesting(false));
+          }}
+          className="px-2 py-0.5 rounded-md bg-amber-400/25 hover:bg-amber-400/35 text-amber-100 light:text-amber-950 font-semibold cursor-pointer disabled:opacity-50"
+        >
+          {testing ? 'กำลังทดสอบ…' : 'ทดสอบเสียง'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 const attemptedEnrichCardIds = new Set<string>();
 
 interface VocabAudioControlsProps {
@@ -163,6 +228,10 @@ export function VocabAudioControls({
       return next;
     });
   };
+
+  useEffect(() => {
+    prefetchDictionaryAudio([word]);
+  }, [word]);
 
   useEffect(() => {
     if (prevCardIdRef.current !== cardId) {
@@ -202,7 +271,8 @@ export function VocabAudioControls({
   const needsBilingual = Boolean(card && onUpdateCard && !hasBilingualMeaning(card.meaning));
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-[var(--bg-canvas)]/70 border border-[var(--border-subtle)] px-2.5 py-1.5">
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-[var(--bg-canvas)]/70 border border-[var(--border-subtle)] px-2.5 py-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         <SpeakButton
           text={word}
@@ -280,6 +350,7 @@ export function VocabAudioControls({
             const nextVal = !prefs.autoReadCards;
             updatePrefs((p) => ({ ...p, autoReadCards: nextVal }));
             if (nextVal) {
+              unlockAudioForGesture({ primeSpeech: true });
               speakText(word, { accent: prefs.accent, rate: prefs.rate });
             }
           }}
@@ -293,6 +364,8 @@ export function VocabAudioControls({
           Auto {prefs.autoReadCards ? 'ON' : 'OFF'}
         </button>
       </div>
+      </div>
+      <AudioDiagnosticBanner />
     </div>
   );
 }

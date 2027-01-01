@@ -1,4 +1,4 @@
-const CACHE_NAME = 'synapse-alevel-shell-v2';
+const CACHE_NAME = 'synapse-alevel-shell-v3';
 const APP_SHELL = ['./', './manifest.webmanifest', './icon.svg', './apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
