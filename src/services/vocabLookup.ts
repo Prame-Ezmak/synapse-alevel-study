@@ -10,70 +10,243 @@ export interface LookupResult {
   nuance: string;
 }
 
-export async function lookupEnglishWord(rawWord: string): Promise<LookupResult> {
-  const clean = rawWord.trim().replace(/^[-•*\d.)\s]+/, '');
-  const lower = clean.toLowerCase();
+export function hasThaiText(text: string): boolean {
+  return /[\u0E00-\u0E7F]/.test(text);
+}
+
+export function hasEnglishDefinitionText(meaning: string): boolean {
+  const withoutPos = meaning.replace(/^\([^)]+\)\s*/, '').trim();
+  return /[A-Za-z]{3,}/.test(withoutPos);
+}
+
+export function hasBilingualMeaning(meaning: string): boolean {
+  return hasThaiText(meaning) && hasEnglishDefinitionText(meaning);
+}
+
+interface DictEntryData {
+  word: string;
+  phonetic?: string;
+  partOfSpeech?: string;
+  definition?: string;
+  synonyms: string[];
+  example?: string;
+}
+
+async function fetchEnglishDictionary(query: string): Promise<DictEntryData | null> {
+  const cleaned = query
+    .split('/')[0]
+    .replace(/\([^)]*\)/g, '')
+    .replace(/^[-•*\d.)\s]+/, '')
+    .trim();
+  if (!cleaned) return null;
 
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 4500);
     const res = await fetch(
-      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(lower)}`,
+      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(cleaned.toLowerCase())}`,
       { signal: controller.signal }
     );
     window.clearTimeout(timer);
+    if (!res.ok) return null;
 
-    if (res.ok) {
-      const data = (await res.json()) as Array<{
-        word?: string;
-        phonetic?: string;
-        meanings?: Array<{
-          partOfSpeech?: string;
+    const data = (await res.json()) as Array<{
+      word?: string;
+      phonetic?: string;
+      meanings?: Array<{
+        partOfSpeech?: string;
+        synonyms?: string[];
+        definitions?: Array<{
+          definition?: string;
+          example?: string;
           synonyms?: string[];
-          definitions?: Array<{
-            definition?: string;
-            example?: string;
-            synonyms?: string[];
-          }>;
         }>;
       }>;
+    }>;
 
-      const entry = data?.[0];
-      const firstMeaning = entry?.meanings?.[0];
-      const firstDef = firstMeaning?.definitions?.[0];
-
-      const collectedSynonyms = new Set<string>();
-      for (const m of entry?.meanings || []) {
-        for (const s of m.synonyms || []) collectedSynonyms.add(s);
-        for (const d of m.definitions || []) {
-          for (const s of d.synonyms || []) collectedSynonyms.add(s);
-        }
-      }
-
-      if (firstDef?.definition) {
-        const pos = firstMeaning?.partOfSpeech ? `(${firstMeaning.partOfSpeech}) ` : '';
-        const phon = entry?.phonetic ? `${entry.phonetic} • ` : '';
-        return {
-          word: entry?.word || clean,
-          phonetic: entry?.phonetic,
-          partOfSpeech: firstMeaning?.partOfSpeech,
-          meaning: `${pos}${firstDef.definition}`,
-          synonyms: Array.from(collectedSynonyms).slice(0, 5),
-          example: firstDef.example || `Captured while studying ${clean}.`,
-          nuance: `${phon}Auto-fetched from English Dictionary API. Click Edit to add Thai translation or exam notes.`,
-        };
+    const entry = data?.[0];
+    const firstMeaning = entry?.meanings?.[0];
+    const firstDef = firstMeaning?.definitions?.[0];
+    const collectedSynonyms = new Set<string>();
+    for (const m of entry?.meanings || []) {
+      for (const s of m.synonyms || []) collectedSynonyms.add(s);
+      for (const d of m.definitions || []) {
+        for (const s of d.synonyms || []) collectedSynonyms.add(s);
       }
     }
+
+    if (!firstDef?.definition) return null;
+    return {
+      word: entry?.word || cleaned,
+      phonetic: entry?.phonetic,
+      partOfSpeech: firstMeaning?.partOfSpeech,
+      definition: firstDef.definition,
+      synonyms: Array.from(collectedSynonyms).slice(0, 6),
+      example: firstDef.example,
+    };
   } catch {
-    // Graceful offline / not-found fallback
+    return null;
+  }
+}
+
+async function fetchTranslateText(
+  text: string,
+  sl: 'en' | 'th',
+  tl: 'th' | 'en'
+): Promise<string | null> {
+  const clean = text.trim();
+  if (!clean) return null;
+
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&dt=bd&q=${encodeURIComponent(clean)}`,
+      { signal: controller.signal }
+    );
+    window.clearTimeout(timer);
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as unknown[];
+    const glosses: string[] = [];
+
+    const dictBlock = Array.isArray(data?.[1]) ? data[1] : null;
+    if (dictBlock) {
+      for (const posEntry of dictBlock) {
+        if (Array.isArray(posEntry) && Array.isArray(posEntry[1])) {
+          for (const term of posEntry[1]) {
+            if (typeof term === 'string' && term.trim() && !glosses.includes(term.trim())) {
+              glosses.push(term.trim());
+              if (glosses.length >= 3) break;
+            }
+          }
+        }
+        if (glosses.length >= 3) break;
+      }
+    }
+
+    const sentenceBlock = Array.isArray(data?.[0]) ? data[0] : null;
+    if (sentenceBlock) {
+      const mainTr = sentenceBlock
+        .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+        .join('')
+        .trim();
+      if (
+        mainTr &&
+        mainTr.toLowerCase() !== clean.toLowerCase() &&
+        !glosses.includes(mainTr)
+      ) {
+        glosses.unshift(mainTr);
+      }
+    }
+
+    const unique = glosses.slice(0, 3);
+    return unique.length > 0 ? unique.join(' / ') : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function lookupEnglishWord(rawWord: string): Promise<LookupResult> {
+  const clean = rawWord.trim().replace(/^[-•*\d.)\s]+/, '');
+
+  const [dict, thaiGloss] = await Promise.all([
+    fetchEnglishDictionary(clean),
+    fetchTranslateText(clean, 'en', 'th'),
+  ]);
+
+  const pos = dict?.partOfSpeech ? `(${dict.partOfSpeech}) ` : '';
+  const enDef = dict?.definition ? `${pos}${dict.definition}` : null;
+  const phon = dict?.phonetic ? `${dict.phonetic} • ` : '';
+
+  let meaning: string;
+  if (thaiGloss && enDef) {
+    meaning = `${thaiGloss} — ${enDef}`;
+  } else if (thaiGloss) {
+    const enFallback = await fetchTranslateText(thaiGloss, 'th', 'en');
+    meaning = enFallback ? `${thaiGloss} — ${enFallback}` : thaiGloss;
+  } else if (enDef) {
+    meaning = enDef;
+  } else {
+    meaning = 'ยังไม่ได้ใส่คำแปล — กดแก้ไขหรือกด + TH/EN เพื่อดึงคำแปลไทยและอังกฤษ';
   }
 
   return {
-    word: clean,
-    meaning: 'ยังไม่ได้ใส่คำแปล — กดแก้ไขคำแปลในแท็บ Manage Deck หรือจดเพิ่มเติม',
-    synonyms: [],
-    example: `Captured while studying ${clean}.`,
-    nuance: 'Saved locally — edit to add Thai meaning & A-Level context.',
+    word: dict?.word || clean,
+    phonetic: dict?.phonetic,
+    partOfSpeech: dict?.partOfSpeech,
+    meaning,
+    synonyms: dict?.synonyms || [],
+    example: dict?.example || `Captured while studying ${clean}.`,
+    nuance: dict
+      ? `${phon}Bilingual lookup (TH + EN Dictionary)`
+      : 'Saved locally — กด + TH/EN หรือ Edit เพื่อเติมคำแปลทั้งไทยและอังกฤษ',
+  };
+}
+
+/**
+ * Enriches an existing flashcard so its meaning contains BOTH Thai translation and English meaning.
+ * Returns updated card or null if already bilingual or offline.
+ */
+export async function enrichFlashcardBilingual(
+  card: Flashcard
+): Promise<Flashcard | null> {
+  const curMeaning = card.meaning.trim();
+  const hasTh = hasThaiText(curMeaning);
+  const hasEn = hasEnglishDefinitionText(curMeaning);
+  if (hasTh && hasEn) return null;
+
+  const lookupTerm = card.word
+    .split('/')[0]
+    .replace(/\([^)]*\)/g, '')
+    .trim();
+
+  if (hasTh && !hasEn) {
+    const dict = await fetchEnglishDictionary(lookupTerm);
+    if (dict?.definition) {
+      const posTag = dict.partOfSpeech ? `(${dict.partOfSpeech}) ` : '';
+      const nextSynonyms =
+        dict.synonyms.length > 0
+          ? Array.from(new Set([...dict.synonyms, ...card.synonyms])).slice(0, 6)
+          : card.synonyms;
+      return {
+        ...card,
+        meaning: `${curMeaning} — ${posTag}${dict.definition}`,
+        synonyms: nextSynonyms,
+      };
+    }
+
+    // Fallback for multi-word idioms / phrasal verbs not in dictionaryapi.dev
+    const cleanThaiOnly = curMeaning.replace(/^\([^)]+\)\s*/, '').trim();
+    const enFromThai = await fetchTranslateText(cleanThaiOnly, 'th', 'en');
+    if (enFromThai) {
+      return {
+        ...card,
+        meaning: `${curMeaning} — ${enFromThai}`,
+      };
+    }
+    return null;
+  }
+
+  if (!hasTh && hasEn) {
+    const thaiGloss =
+      (await fetchTranslateText(lookupTerm, 'en', 'th')) ||
+      (await fetchTranslateText(curMeaning, 'en', 'th'));
+    if (thaiGloss) {
+      return {
+        ...card,
+        meaning: `${thaiGloss} — ${curMeaning}`,
+      };
+    }
+    return null;
+  }
+
+  const looked = await lookupEnglishWord(lookupTerm);
+  if (looked.meaning === curMeaning) return null;
+  return {
+    ...card,
+    meaning: looked.meaning,
+    synonyms: looked.synonyms.length > 0 ? looked.synonyms : card.synonyms,
   };
 }
 
@@ -89,26 +262,33 @@ export async function parseAndBuildBulkFlashcards(
 
   const cards = await Promise.all(
     lines.map(async (line, idx) => {
-      // Check if user provided custom meaning: "word - meaning", "word: meaning", or "word = meaning"
       const customMatch = line.match(/^([A-Za-z][A-Za-z\s'-]{1,36}?)\s*(?:[-:=—])\s*(.+)$/);
       if (customMatch) {
         const word = customMatch[1].trim();
         const userMeaning = customMatch[2].trim();
-        const fetched = await lookupEnglishWord(word);
+        const dict = await fetchEnglishDictionary(word);
+        const enDef = dict?.definition
+          ? `${dict.partOfSpeech ? `(${dict.partOfSpeech}) ` : ''}${dict.definition}`
+          : '';
+
+        let finalMeaning = userMeaning;
+        if (hasThaiText(userMeaning) && !hasEnglishDefinitionText(userMeaning) && enDef) {
+          finalMeaning = `${userMeaning} — ${enDef}`;
+        } else if (!hasThaiText(userMeaning)) {
+          const thGloss = await fetchTranslateText(word, 'en', 'th');
+          if (thGloss) finalMeaning = `${thGloss} — ${userMeaning}`;
+        }
+
         return {
           id: `fc-bulk-${Date.now().toString(36)}-${idx}`,
           nodeId,
           word,
-          context: fetched.example,
-          meaning: `${userMeaning}${
-            fetched.synonyms.length > 0 && !fetched.meaning.startsWith('ยังไม่ได้')
-              ? ` — ${fetched.meaning}`
-              : ''
-          }`,
-          synonyms: fetched.synonyms,
-          nuance: fetched.phonetic
-            ? `${fetched.phonetic} • Added via Quick Bulk Importer`
-            : 'Added via Quick Bulk Importer',
+          context: dict?.example || `Captured while studying ${word}.`,
+          meaning: finalMeaning,
+          synonyms: dict?.synonyms || [],
+          nuance: dict?.phonetic
+            ? `${dict.phonetic} • Added via Quick Importer`
+            : 'Added via Quick Importer',
           status: 'still_learning' as const,
           reviewCount: 0,
           createdAt: Date.now() + idx,

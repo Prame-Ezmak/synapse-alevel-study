@@ -25,7 +25,7 @@ import {
   type Sm2Grade,
 } from '../services/spacedRepetition';
 import { MathBlock, RichMathText } from './MathDisplay';
-import { VocabAudioControls } from './SpeakButton';
+import { BilingualMeaningBlock, VocabAudioControls } from './SpeakButton';
 
 interface GlobalFormulaVaultModalProps {
   formulas: FormulaEntry[];
@@ -415,6 +415,8 @@ export function GlobalFlashcardsModal({
               word={card.word}
               context={card.context}
               cardId={card.id}
+              card={card}
+              onUpdateCard={onUpdateCard}
             />
             <button
               type="button"
@@ -483,7 +485,7 @@ export function GlobalFlashcardsModal({
                     </div>
                   </div>
                   <div className="space-y-2 overflow-y-auto my-auto w-full">
-                    <p className="text-sm font-medium text-[var(--text-primary)]">{card.meaning}</p>
+                    <BilingualMeaningBlock meaning={card.meaning} />
                     <div className="flex flex-wrap gap-1">
                       {card.synonyms.map((s) => (
                         <span

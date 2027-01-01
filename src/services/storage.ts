@@ -334,6 +334,24 @@ function mergeCuratedLessons(snapshot: WorkspaceSnapshot): {
     flashcards = [...flashcards, ...newUpskillCards];
   }
 
+  // Upgrade legacy English-only seed cards (fc-eng-1..4) with bilingual TH+EN meanings
+  const seedSnapForCards = createInitialSeedSnapshot();
+  const baseCardMeaningMap = new Map(
+    seedSnapForCards.flashcards
+      .filter((c) => c.id.startsWith('fc-eng-'))
+      .map((c) => [c.id, c.meaning])
+  );
+  let upgradedBaseCards = false;
+  flashcards = flashcards.map((card) => {
+    const upgradedMeaning = baseCardMeaningMap.get(card.id);
+    if (upgradedMeaning && !/[\u0E00-\u0E7F]/.test(card.meaning)) {
+      upgradedBaseCards = true;
+      return { ...card, meaning: upgradedMeaning };
+    }
+    return card;
+  });
+  if (upgradedBaseCards) changed = true;
+
   // Automatically resolve any overlapping branches into a clean balanced Mindmap layout
   if (hasTreeNodeOverlaps(nodes, 12, 8)) {
     const cleanPositions = computeCleanTreeLayout(nodes);

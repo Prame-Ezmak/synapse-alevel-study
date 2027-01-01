@@ -35,7 +35,7 @@ import {
 } from '../services/spacedRepetition';
 import { buildDailyMixedQuiz } from '../services/quizEngine';
 import { RichMathText } from './MathDisplay';
-import { VocabAudioControls } from './SpeakButton';
+import { BilingualMeaningBlock, VocabAudioControls } from './SpeakButton';
 
 interface StudyPlannerModalProps {
   nodes: StudyNode[];
@@ -354,6 +354,8 @@ export function StudyPlannerModal({
                     word={currentVocabCard.word}
                     context={currentVocabCard.context}
                     cardId={currentVocabCard.id}
+                    card={currentVocabCard}
+                    onUpdateCard={onUpdateCard}
                   />
                   <button
                     type="button"
@@ -413,9 +415,7 @@ export function StudyPlannerModal({
                           </span>
                         </div>
                         <div className="space-y-2 overflow-y-auto my-auto w-full">
-                          <p className="text-sm font-medium text-[var(--text-primary)]">
-                            {currentVocabCard.meaning}
-                          </p>
+                          <BilingualMeaningBlock meaning={currentVocabCard.meaning} />
                           <p className="text-xs text-[var(--text-secondary)]">
                             {currentVocabCard.nuance}
                           </p>

@@ -26,7 +26,7 @@ import type {
   StudyNode,
 } from '../types/study';
 import { MathBlock, RichMathText } from './MathDisplay';
-import { SpeakButton, VocabAudioControls } from './SpeakButton';
+import { BilingualMeaningBlock, SpeakButton, VocabAudioControls } from './SpeakButton';
 import {
   buildEnglishChapterDecks,
   collectDescendantNodeIds,
@@ -1373,6 +1373,8 @@ export function EnglishFlashcardsPanel({
               word={currentCard.word}
               context={currentCard.context}
               cardId={currentCard.id}
+              card={currentCard}
+              onUpdateCard={onUpdateCard}
             />
             {/* Quizlet-style Interactive Flip Card */}
             <div className="perspective-1000">
@@ -1444,9 +1446,7 @@ export function EnglishFlashcardsPanel({
                       </span>
                     </div>
                     <div className="space-y-2 my-auto">
-                      <p className="text-sm font-medium text-[var(--text-primary)] leading-snug">
-                        {currentCard.meaning}
-                      </p>
+                      <BilingualMeaningBlock meaning={currentCard.meaning} />
                       {currentCard.synonyms.length > 0 && (
                         <div className="flex flex-wrap gap-1">
                           {currentCard.synonyms.map((syn) => (

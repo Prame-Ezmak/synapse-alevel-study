@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Volume2 } from 'lucide-react';
+import { Languages, Volume2 } from 'lucide-react';
+import type { Flashcard } from '../types/study';
 import {
   loadTtsPrefs,
   saveTtsPrefs,
@@ -8,6 +9,12 @@ import {
   type TtsAccent,
   type TtsPrefs,
 } from '../services/speechTts';
+import {
+  enrichFlashcardBilingual,
+  hasBilingualMeaning,
+  hasEnglishDefinitionText,
+  hasThaiText,
+} from '../services/vocabLookup';
 
 interface SpeakButtonProps {
   text: string;
@@ -33,12 +40,6 @@ export function SpeakButton({
   title,
 }: SpeakButtonProps) {
   const [speaking, setSpeaking] = useState(false);
-
-  useEffect(() => {
-    return () => {
-      // Stop cleanly if component unmounts mid-speech
-    };
-  }, []);
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
@@ -77,18 +78,82 @@ export function SpeakButton({
   );
 }
 
+/** Displays Thai and English parts cleanly when meaning combines both via " — ". */
+export function BilingualMeaningBlock({
+  meaning,
+  compact = false,
+}: {
+  meaning: string;
+  compact?: boolean;
+}) {
+  const parts = meaning
+    .split(/\s+—\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length <= 1) {
+    return (
+      <p className={compact ? 'text-xs text-[var(--text-secondary)]' : 'text-sm font-medium text-[var(--text-primary)] leading-snug'}>
+        {meaning}
+      </p>
+    );
+  }
+
+  const thParts = parts.filter((p) => hasThaiText(p));
+  const enParts = parts.filter((p) => !hasThaiText(p) && hasEnglishDefinitionText(p));
+
+  if (thParts.length === 0 || enParts.length === 0) {
+    return (
+      <p className={compact ? 'text-xs text-[var(--text-secondary)]' : 'text-sm font-medium text-[var(--text-primary)] leading-snug'}>
+        {meaning}
+      </p>
+    );
+  }
+
+  return (
+    <div className={compact ? 'space-y-1' : 'space-y-1.5'}>
+      <div className="flex items-baseline gap-1.5">
+        <span className="shrink-0 px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/18 text-amber-300 light:text-amber-800 border border-amber-400/30">
+          TH
+        </span>
+        <span className={compact ? 'text-xs font-medium text-[var(--text-primary)]' : 'text-sm font-semibold text-[var(--text-primary)] leading-snug'}>
+          {thParts.join(' • ')}
+        </span>
+      </div>
+      <div className="flex items-baseline gap-1.5">
+        <span className="shrink-0 px-1.5 py-0.2 rounded text-[9px] font-bold bg-sky-500/18 text-sky-300 light:text-sky-700 border border-sky-400/30">
+          EN
+        </span>
+        <span className={compact ? 'text-[11px] text-sky-200/90 light:text-sky-900' : 'text-xs text-sky-200/95 light:text-sky-900 leading-relaxed'}>
+          {enParts.join(' • ')}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const attemptedEnrichCardIds = new Set<string>();
+
 interface VocabAudioControlsProps {
   word: string;
   context?: string;
   cardId: string;
+  card?: Flashcard;
+  onUpdateCard?: (next: Flashcard) => void;
 }
 
 /**
- * Shared pronunciation strip for flashcard decks:
- * Read word, read word + context sentence, toggle US/UK accent, toggle speed, and Auto-Read on card flip/advance.
+ * Shared pronunciation + auto bilingual TH/EN enrichment strip across all Flashcard decks.
  */
-export function VocabAudioControls({ word, context, cardId }: VocabAudioControlsProps) {
+export function VocabAudioControls({
+  word,
+  context,
+  cardId,
+  card,
+  onUpdateCard,
+}: VocabAudioControlsProps) {
   const [prefs, setPrefs] = useState<TtsPrefs>(() => loadTtsPrefs());
+  const [enriching, setEnriching] = useState(false);
   const prevCardIdRef = useRef<string>(cardId);
 
   const updatePrefs = (updater: (p: TtsPrefs) => TtsPrefs) => {
@@ -108,10 +173,33 @@ export function VocabAudioControls({ word, context, cardId }: VocabAudioControls
     }
   }, [cardId, word, prefs.autoReadCards, prefs.accent, prefs.rate]);
 
+  // Automatically enrich active card if missing either Thai or English definition
+  useEffect(() => {
+    if (!card || !onUpdateCard) return;
+    if (hasBilingualMeaning(card.meaning)) return;
+    if (attemptedEnrichCardIds.has(card.id)) return;
+
+    attemptedEnrichCardIds.add(card.id);
+    let cancelled = false;
+    setEnriching(true);
+    void enrichFlashcardBilingual(card)
+      .then((updated) => {
+        if (!cancelled && updated) onUpdateCard(updated);
+      })
+      .finally(() => {
+        if (!cancelled) setEnriching(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [card, onUpdateCard]);
+
   useEffect(() => () => stopSpeaking(), []);
 
   const hasDistinctContext =
     Boolean(context?.trim()) && context!.trim().toLowerCase() !== word.trim().toLowerCase();
+  const needsBilingual = Boolean(card && onUpdateCard && !hasBilingualMeaning(card.meaning));
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-[var(--bg-canvas)]/70 border border-[var(--border-subtle)] px-2.5 py-1.5">
@@ -134,6 +222,25 @@ export function VocabAudioControls({ word, context, cardId }: VocabAudioControls
             ariaLabel={`Pronounce ${word} with example sentence`}
             title="ฟังเสียงอ่านคำศัพท์พร้อมประโยคตัวอย่าง"
           />
+        )}
+        {needsBilingual && card && onUpdateCard && (
+          <button
+            type="button"
+            disabled={enriching}
+            onClick={() => {
+              setEnriching(true);
+              void enrichFlashcardBilingual(card)
+                .then((updated) => {
+                  if (updated) onUpdateCard(updated);
+                })
+                .finally(() => setEnriching(false));
+            }}
+            title="เติมความหมายทั้งภาษาไทยและภาษาอังกฤษให้การ์ดนี้"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 light:text-amber-800 border border-amber-400/35 cursor-pointer disabled:opacity-50"
+          >
+            <Languages className="w-3 h-3" aria-hidden="true" />
+            <span>{enriching ? 'แปล TH+EN…' : '+ TH/EN'}</span>
+          </button>
         )}
       </div>
 
