@@ -275,18 +275,43 @@ export function isPointNearStroke(
   return false;
 }
 
+export function drawContainedBackgroundImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  w: number,
+  h: number
+): void {
+  if (!img.naturalWidth || !img.naturalHeight) return;
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  const scale = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+  const dw = img.naturalWidth * scale;
+  const dh = img.naturalHeight * scale;
+  const dx = (w - dw) / 2;
+  const dy = (h - dh) / 2;
+  ctx.drawImage(img, dx, dy, dw, dh);
+  ctx.restore();
+}
+
 export async function exportGoodNotesPageToPngFile(
   page: GoodNotesPage,
   topicTitle: string,
-  handwritingFontFamily: string
+  handwritingFontFamily: string,
+  backgroundImage?: HTMLImageElement | null
 ): Promise<File | null> {
+  const aspect = page.backgroundAspect && page.backgroundAspect > 0.2 ? page.backgroundAspect : 1200 / 1520;
   const canvas = document.createElement('canvas');
   canvas.width = 1200;
-  canvas.height = 1520;
+  canvas.height = Math.round(1200 / aspect);
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  drawPaperBackground(ctx, page.template, page.tone, canvas.width, canvas.height);
+  if (backgroundImage) {
+    drawContainedBackgroundImage(ctx, backgroundImage, canvas.width, canvas.height);
+  } else {
+    drawPaperBackground(ctx, page.template, page.tone, canvas.width, canvas.height);
+  }
 
   // Draw highlighters first so pen ink always stays crisp on top
   for (const s of page.strokes) {

@@ -65,3 +65,49 @@ export async function renderPdfPageToCanvas(
     numPages: pdf.numPages,
   };
 }
+
+export interface RenderedPdfPageImage {
+  pageNumber: number;
+  blob: Blob;
+  aspect: number;
+}
+
+/** Batch-renders PDF pages cleanly to lightweight JPEG blobs for GoodNotes background sheets. */
+export async function renderPdfToPageImages(
+  buffer: ArrayBuffer,
+  maxPages = 25,
+  scale = 1.5
+): Promise<{ totalPages: number; pages: RenderedPdfPageImage[] }> {
+  const loadingTask = pdfjsLib.getDocument({ data: buffer.slice(0) });
+  const pdf = await loadingTask.promise;
+  const count = Math.min(maxPages, pdf.numPages);
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const pages: RenderedPdfPageImage[] = [];
+
+  for (let pageNumber = 1; pageNumber <= count; pageNumber += 1) {
+    const page = await pdf.getPage(pageNumber);
+    const viewport = page.getViewport({ scale });
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+    }
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.88)
+    );
+    if (blob) {
+      pages.push({
+        pageNumber,
+        blob,
+        aspect: Number((canvas.width / Math.max(1, canvas.height)).toFixed(4)),
+      });
+    }
+  }
+
+  return { totalPages: pdf.numPages, pages };
+}

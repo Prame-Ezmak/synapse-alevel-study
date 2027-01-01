@@ -8,6 +8,7 @@ import {
   Download,
   Eraser,
   FilePlus2,
+  FileUp,
   Grid,
   Highlighter,
   Maximize2,
@@ -22,6 +23,7 @@ import {
   Trash2,
   Type,
   Undo2,
+  X,
 } from 'lucide-react';
 import type {
   GoodNotesPage,
@@ -35,11 +37,14 @@ import type {
 } from '../types/study';
 import {
   PAPER_TONE_COLORS,
+  drawContainedBackgroundImage,
   drawInkStroke,
   drawPaperBackground,
   exportGoodNotesPageToPngFile,
   isPointNearStroke,
 } from '../services/inkRenderer';
+import { importDocumentIntoGoodNotesPages } from '../services/goodnotesImport';
+import { localStudyRepository } from '../services/storage';
 
 interface GoodNotesPadProps {
   topicTitle: string;
@@ -47,6 +52,8 @@ interface GoodNotesPadProps {
   handwritingEnabled: boolean;
   pencilOnly?: boolean;
   isExpanded: boolean;
+  focusPageNonce?: number;
+  focusPageIndex?: number;
   onTogglePencilOnly?: () => void;
   onToggleExpand: () => void;
   onUpdateNotebook: (next: NodeNotebook) => void;
@@ -88,6 +95,8 @@ export function GoodNotesPad({
   handwritingEnabled,
   pencilOnly,
   isExpanded,
+  focusPageNonce,
+  focusPageIndex,
   onTogglePencilOnly,
   onToggleExpand,
   onUpdateNotebook,
@@ -111,6 +120,9 @@ export function GoodNotesPad({
   const [quickBusy, setQuickBusy] = useState(false);
   const [quickFeedback, setQuickFeedback] = useState<string | null>(null);
   const [localPencilOnly, setLocalPencilOnly] = useState(false);
+  const [importingFile, setImportingFile] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<string | null>(null);
+  const [bgReadyTick, setBgReadyTick] = useState(0);
 
   const effectivePencilOnly = pencilOnly ?? localPencilOnly;
   const togglePencilMode = onTogglePencilOnly ?? (() => setLocalPencilOnly((v) => !v));
@@ -119,6 +131,46 @@ export function GoodNotesPad({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const activeStrokeRef = useRef<InkStroke | null>(null);
   const isPointerDownRef = useRef(false);
+  const bgImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (focusPageNonce && focusPageNonce > 0) {
+      const target =
+        typeof focusPageIndex === 'number'
+          ? Math.max(0, Math.min(pages.length - 1, focusPageIndex))
+          : Math.max(0, pages.length - 1);
+      setPageIdx(target);
+    }
+  }, [focusPageNonce, focusPageIndex, pages.length]);
+
+  useEffect(() => {
+    const bgKey = currentPage.backgroundBlobKey;
+    if (!bgKey || bgImageCacheRef.current.has(bgKey)) return;
+    let cancelled = false;
+    void localStudyRepository.loadBlob(bgKey).then((rec) => {
+      if (cancelled || !rec) return;
+      const blob =
+        rec.data instanceof Blob
+          ? rec.data
+          : new Blob([rec.data], { type: rec.mimeType || 'image/jpeg' });
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        if (cancelled) return;
+        bgImageCacheRef.current.set(bgKey, img);
+        setBgReadyTick((t) => t + 1);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPage.backgroundBlobKey]);
 
   // Automatically pick contrasting default ink when switching paper tone
   const switchTone = (tone: PaperTone) => {
@@ -145,7 +197,15 @@ export function GoodNotesPad({
 
     const w = canvas.width;
     const h = canvas.height;
-    drawPaperBackground(ctx, currentPage.template, currentPage.tone, w, h);
+    const bgImg = currentPage.backgroundBlobKey
+      ? bgImageCacheRef.current.get(currentPage.backgroundBlobKey)
+      : undefined;
+
+    if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+      drawContainedBackgroundImage(ctx, bgImg, w, h);
+    } else {
+      drawPaperBackground(ctx, currentPage.template, currentPage.tone, w, h);
+    }
 
     // Layer highlighters beneath pen/shape ink just like GoodNotes
     for (const s of currentPage.strokes) {
@@ -158,7 +218,7 @@ export function GoodNotesPad({
     if (activeStrokeRef.current) {
       drawInkStroke(ctx, activeStrokeRef.current, w, h);
     }
-  }, [currentPage]);
+  }, [currentPage, bgReadyTick]);
 
   // Size backing canvas crisp for HiDPI & redraw on updates
   useEffect(() => {
@@ -355,9 +415,79 @@ export function GoodNotesPad({
     onUpdateNotebook({ ...notebook, pages: nextPages, updatedAt: Date.now() });
   };
 
+  const handleImportFile = async (file: File) => {
+    const lower = file.name.toLowerCase();
+    const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+    const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(lower);
+    if (!isPdf && !isImage) {
+      setImportFeedback('รองรับไฟล์ PDF หรือรูปภาพ (.png / .jpg / .webp) ครับ');
+      window.setTimeout(() => setImportFeedback(null), 3500);
+      return;
+    }
+
+    setImportingFile(true);
+    setImportFeedback(`กำลังนำเข้า "${file.name}" ลง GoodNotes…`);
+    try {
+      const result = await importDocumentIntoGoodNotesPages({
+        data: file,
+        fileName: file.name,
+        mimeType: file.type || (isPdf ? 'application/pdf' : 'image/png'),
+        nodeId: notebook.nodeId,
+      });
+      if (result.pages.length === 0) {
+        setImportFeedback('ไม่พบหน้าที่อ่านได้ในไฟล์นี้');
+        return;
+      }
+
+      const isSingleEmptyPlaceholder =
+        pages.length === 1 &&
+        pages[0].strokes.length === 0 &&
+        pages[0].textBoxes.length === 0 &&
+        !pages[0].backgroundBlobKey;
+
+      const nextPages = isSingleEmptyPlaceholder
+        ? result.pages
+        : [...pages, ...result.pages];
+      const targetIdx = isSingleEmptyPlaceholder ? 0 : pages.length;
+
+      onUpdateNotebook({
+        ...notebook,
+        pages: nextPages,
+        updatedAt: Date.now(),
+      });
+      setPageIdx(targetIdx);
+      if (color === '#f8fafc') setColor('#0f172a');
+      setImportFeedback(result.statusText);
+    } catch {
+      setImportFeedback('นำเข้าไฟล์ไม่สำเร็จ กรุณาลองใหม่อีกครั้งครับ');
+    } finally {
+      setImportingFile(false);
+      window.setTimeout(() => setImportFeedback(null), 4000);
+    }
+  };
+
+  const clearCurrentPageBackground = () => {
+    if (!currentPage.backgroundBlobKey) return;
+    const nextPages = pages.map((p, idx) =>
+      idx === safePageIdx
+        ? {
+            ...p,
+            backgroundBlobKey: undefined,
+            backgroundAspect: undefined,
+            template: 'dotted' as PaperTemplate,
+            updatedAt: Date.now(),
+          }
+        : p
+    );
+    onUpdateNotebook({ ...notebook, pages: nextPages, updatedAt: Date.now() });
+  };
+
   const handleExportPng = async () => {
     const hwFont = getComputedStyle(document.documentElement).getPropertyValue('--handwriting-family') || 'Caveat, cursive';
-    const file = await exportGoodNotesPageToPngFile(currentPage, topicTitle, hwFont);
+    const bgImg = currentPage.backgroundBlobKey
+      ? bgImageCacheRef.current.get(currentPage.backgroundBlobKey)
+      : null;
+    const file = await exportGoodNotesPageToPngFile(currentPage, topicTitle, hwFont, bgImg);
     if (!file) return;
     const url = URL.createObjectURL(file);
     const a = document.createElement('a');
@@ -371,7 +501,10 @@ export function GoodNotesPad({
     setSavingVisual(true);
     try {
       const hwFont = getComputedStyle(document.documentElement).getPropertyValue('--handwriting-family') || 'Caveat, cursive';
-      const file = await exportGoodNotesPageToPngFile(currentPage, topicTitle, hwFont);
+      const bgImg = currentPage.backgroundBlobKey
+        ? bgImageCacheRef.current.get(currentPage.backgroundBlobKey)
+        : null;
+      const file = await exportGoodNotesPageToPngFile(currentPage, topicTitle, hwFont, bgImg);
       if (file) await onSendSketchToVisuals(file);
     } finally {
       setSavingVisual(false);
@@ -531,6 +664,29 @@ export function GoodNotesPad({
             <option value="white">Crisp White</option>
           </select>
 
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,application/pdf,image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleImportFile(f);
+              e.currentTarget.value = '';
+            }}
+          />
+
+          <button
+            type="button"
+            disabled={importingFile}
+            onClick={() => fileInputRef.current?.click()}
+            title="นำเข้าไฟล์ PDF หรือรูปภาพมาเป็นหน้ากระดาษสำหรับเขียนทับ"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/18 text-sky-300 light:text-sky-800 border border-sky-400/40 hover:bg-sky-500/28 disabled:opacity-45 cursor-pointer"
+          >
+            <FileUp className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{importingFile ? 'Importing…' : '+ ไฟล์ PDF/รูป'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => void handlePinToVisual()}
@@ -661,12 +817,44 @@ export function GoodNotesPad({
         </div>
       )}
 
+      {importFeedback && (
+        <div
+          role="status"
+          className="shrink-0 px-3 py-1.5 bg-sky-500/15 border-b border-sky-400/30 text-[11px] text-sky-200 light:text-sky-900 flex items-center justify-between gap-2"
+        >
+          <span>{importFeedback}</span>
+          <button
+            type="button"
+            aria-label="Dismiss import message"
+            onClick={() => setImportFeedback(null)}
+            className="p-0.5 opacity-75 hover:opacity-100 cursor-pointer"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
       {/* GoodNotes Interactive Paper Canvas */}
-      <div className="flex-1 min-h-0 overflow-auto p-3 sm:p-4 flex justify-center">
+      <div
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          const f = e.dataTransfer.files?.[0];
+          if (f) {
+            e.preventDefault();
+            void handleImportFile(f);
+          }
+        }}
+        className="flex-1 min-h-0 overflow-auto p-3 sm:p-4 flex justify-center"
+      >
         <div
           ref={wrapperRef}
-          className="relative w-full max-w-[820px] aspect-[4/5] min-h-[540px] rounded-xl overflow-hidden shadow-2xl border border-[var(--border-strong)]"
-          style={{ backgroundColor: pagePalette.bg }}
+          className="relative w-full max-w-[820px] min-h-[540px] rounded-xl overflow-hidden shadow-2xl border border-[var(--border-strong)]"
+          style={{
+            aspectRatio: currentPage.backgroundAspect ? String(currentPage.backgroundAspect) : '4 / 5',
+            backgroundColor: currentPage.backgroundBlobKey ? '#ffffff' : pagePalette.bg,
+          }}
         >
           <canvas
             ref={canvasRef}
@@ -716,10 +904,20 @@ export function GoodNotesPad({
         <div className="flex items-center gap-1.5 min-w-0 text-[var(--text-secondary)]">
           <Grid className="w-3.5 h-3.5 shrink-0 text-sky-400 light:text-sky-700" aria-hidden="true" />
           <span className="truncate font-medium text-[var(--text-primary)]">
-            {topicTitle}
+            {currentPage.backgroundBlobKey ? currentPage.title : topicTitle}
           </span>
+          {currentPage.backgroundBlobKey && (
+            <button
+              type="button"
+              onClick={clearCurrentPageBackground}
+              title="ล้างพื้นหลังไฟล์ออก (คงลายมือที่จดไว้)"
+              className="shrink-0 px-1.5 py-0.5 rounded text-[10px] bg-rose-500/15 text-rose-300 light:text-rose-700 hover:bg-rose-500/25 border border-rose-400/30 cursor-pointer"
+            >
+              Remove Sheet
+            </button>
+          )}
           <span className="hidden 2xl:inline text-[var(--text-muted)] whitespace-nowrap">
-            • Stylus / Mouse / Touch ready
+            • Drop PDF/Image or draw directly
           </span>
         </div>
 

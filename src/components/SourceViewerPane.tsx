@@ -31,6 +31,7 @@ import { GoodNotesPad } from './GoodNotesPad';
 import { InlineFigureCard } from './DiagramRenderer';
 import { InkAnnotationOverlay } from './InkAnnotationOverlay';
 import { SpeakButton } from './SpeakButton';
+import { importDocumentIntoGoodNotesPages } from '../services/goodnotesImport';
 
 type SourceBlock =
   | { type: 'text'; text: string }
@@ -195,6 +196,11 @@ export function SourceViewerPane({
 }: SourceViewerPaneProps) {
   const [paneTab, setPaneTab] = useState<'source' | 'goodnotes'>('source');
   const [annotateMediaInk, setAnnotateMediaInk] = useState(false);
+  const [sendingToGoodNotes, setSendingToGoodNotes] = useState(false);
+  const [focusGoodNotesTarget, setFocusGoodNotesTarget] = useState<{ idx: number; nonce: number }>({
+    idx: 0,
+    nonce: 0,
+  });
   const [editMode, setEditMode] = useState(false);
   const [draftText, setDraftText] = useState(source.rawText);
   const [activeColor, setActiveColor] = useState<HighlightColor>('amber');
@@ -576,6 +582,8 @@ export function SourceViewerPane({
             handwritingEnabled={handwritingEnabled}
             pencilOnly={pencilOnly}
             isExpanded={isGoodNotesExpanded}
+            focusPageNonce={focusGoodNotesTarget.nonce}
+            focusPageIndex={focusGoodNotesTarget.idx}
             onTogglePencilOnly={onTogglePencilOnly}
             onToggleExpand={onToggleGoodNotesExpand}
             onUpdateNotebook={onUpdateNotebook}
@@ -666,6 +674,40 @@ export function SourceViewerPane({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  disabled={sendingToGoodNotes}
+                  onClick={() => {
+                    if (!blobBuffer) return;
+                    setSendingToGoodNotes(true);
+                    void importDocumentIntoGoodNotesPages({
+                      data: blobBuffer,
+                      fileName: source.fileName || 'study-sheet.pdf',
+                      mimeType: 'application/pdf',
+                      nodeId: node.id,
+                    })
+                      .then((res) => {
+                        if (res.pages.length > 0) {
+                          const targetIdx = notebook.pages.length;
+                          onUpdateNotebook({
+                            ...notebook,
+                            pages: [...notebook.pages, ...res.pages],
+                            updatedAt: Date.now(),
+                          });
+                          setFocusGoodNotesTarget((prev) => ({
+                            idx: targetIdx,
+                            nonce: prev.nonce + 1,
+                          }));
+                          setPaneTab('goodnotes');
+                        }
+                      })
+                      .finally(() => setSendingToGoodNotes(false));
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/18 text-sky-300 light:text-sky-800 border border-sky-400/40 hover:bg-sky-500/28 disabled:opacity-45 cursor-pointer"
+                >
+                  <NotebookPen className="w-3 h-3" aria-hidden="true" />
+                  {sendingToGoodNotes ? 'Preparing…' : 'เขียนใน GoodNotes'}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setAnnotateMediaInk((v) => !v)}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
                     annotateMediaInk
@@ -722,9 +764,47 @@ export function SourceViewerPane({
                 <ImageIcon className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
                 Uploaded Study Image
               </div>
-              <button
-                type="button"
-                onClick={() => setAnnotateMediaInk((v) => !v)}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={sendingToGoodNotes || !source.fileBlobKey}
+                  onClick={() => {
+                    if (!source.fileBlobKey) return;
+                    setSendingToGoodNotes(true);
+                    void localStudyRepository
+                      .loadBlob(source.fileBlobKey)
+                      .then(async (rec) => {
+                        if (!rec) return;
+                        const res = await importDocumentIntoGoodNotesPages({
+                          data: rec.data,
+                          fileName: source.fileName || 'study-image.png',
+                          mimeType: rec.mimeType || source.mimeType || 'image/png',
+                          nodeId: node.id,
+                        });
+                        if (res.pages.length > 0) {
+                          const targetIdx = notebook.pages.length;
+                          onUpdateNotebook({
+                            ...notebook,
+                            pages: [...notebook.pages, ...res.pages],
+                            updatedAt: Date.now(),
+                          });
+                          setFocusGoodNotesTarget((prev) => ({
+                            idx: targetIdx,
+                            nonce: prev.nonce + 1,
+                          }));
+                          setPaneTab('goodnotes');
+                        }
+                      })
+                      .finally(() => setSendingToGoodNotes(false));
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/18 text-sky-300 light:text-sky-800 border border-sky-400/40 hover:bg-sky-500/28 disabled:opacity-45 cursor-pointer"
+                >
+                  <NotebookPen className="w-3 h-3" aria-hidden="true" />
+                  {sendingToGoodNotes ? 'Preparing…' : 'เขียนใน GoodNotes'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAnnotateMediaInk((v) => !v)}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
                   annotateMediaInk
                     ? 'bg-rose-500/20 text-rose-300 light:text-rose-700 border-rose-400/40'
@@ -734,6 +814,7 @@ export function SourceViewerPane({
                 <Pen className="w-3 h-3" aria-hidden="true" />
                 {annotateMediaInk ? 'Done Inking' : 'Ink Annotate'}
               </button>
+              </div>
             </div>
             <div className="flex justify-center">
               <div className="relative inline-block">

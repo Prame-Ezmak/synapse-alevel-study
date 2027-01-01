@@ -258,6 +258,8 @@ export interface GoodNotesPage {
   title: string;
   template: PaperTemplate;
   tone: PaperTone;
+  backgroundBlobKey?: string;
+  backgroundAspect?: number;
   strokes: InkStroke[];
   textBoxes: NotebookTextBox[];
   updatedAt: number;
