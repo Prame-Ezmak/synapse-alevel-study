@@ -129,7 +129,7 @@ export function buildFormulaBackupQuestions(
       id: `qz-fm-${fm.id}`,
       nodeId: fm.nodeId,
       subject: fm.subject,
-      trapTag: 'Formula Condition & Trap',
+      trapTag: 'เงื่อนไขสูตรและจุดหลอกข้อสอบ',
       prompt: `สำหรับสูตร “${fm.title}” ($${fm.latex}$) จุดระวัง / ข้อผิดพลาดที่พบบ่อยที่สุดคือข้อใด?`,
       choices: mixed.map((m) => m.text),
       correctIndex: mixed.findIndex((m) => m.isRight),

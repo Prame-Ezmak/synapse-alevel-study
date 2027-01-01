@@ -40,13 +40,13 @@ function extractProcessFlows(lines: string[], topicTitle: string): ProcessFlow[]
       return [
         {
           id: uid('pf'),
-          title: `${topicTitle} Sequence`,
+          title: `ลำดับขั้นตอน: ${topicTitle}`,
           steps: chain.map((label, idx) => ({
             id: uid('pfs'),
             label: label.slice(0, 48),
             detail:
               numberedLines[idx]?.replace(/^\s*(?:\d+[.)]|step\s+\d+[:.)]?)\s+/i, '') ||
-              `Stage ${idx + 1} in the ${topicTitle.toLowerCase()} pathway.`,
+              `ขั้นที่ ${idx + 1} ในกระบวนการ ${topicTitle}`,
           })),
         },
       ];
@@ -57,13 +57,13 @@ function extractProcessFlows(lines: string[], topicTitle: string): ProcessFlow[]
     return [
       {
         id: uid('pf'),
-        title: `${topicTitle} Process Flow`,
+        title: `แผนผังกระบวนการ: ${topicTitle}`,
         steps: numberedLines.slice(0, 6).map((line, idx) => {
           const clean = line.replace(/^\s*(?:\d+[.)]|step\s+\d+[:.)]?)\s+/i, '').trim();
           const [head, ...rest] = clean.split(/[:—-]/);
           return {
             id: uid('pfs'),
-            label: (rest.length ? head : `Stage ${idx + 1}`).trim().slice(0, 42),
+            label: (rest.length ? head : `ขั้นที่ ${idx + 1}`).trim().slice(0, 42),
             detail: (rest.length ? rest.join(':').trim() : clean).slice(0, 160),
           };
         }),
@@ -77,10 +77,10 @@ function extractProcessFlows(lines: string[], topicTitle: string): ProcessFlow[]
     return [
       {
         id: uid('pf'),
-        title: `${topicTitle} Mechanism Overview`,
+        title: `ภาพรวมกลไก: ${topicTitle}`,
         steps: sentences.map((s, idx) => ({
           id: uid('pfs'),
-          label: `Phase ${idx + 1}`,
+          label: `ระยะที่ ${idx + 1}`,
           detail: s,
         })),
       },
@@ -101,13 +101,13 @@ function extractComparisonTables(text: string, topicTitle: string): ComparisonTa
   for (const line of lines) {
     const match = line.match(/(.+?)\s+(?:whereas|while|compared to|unlike)\s+(.+)/i);
     if (match) {
-      rows.push(['Distinction', match[1].trim().slice(0, 90), match[2].trim().slice(0, 90)]);
+      rows.push(['ข้อแตกต่าง', match[1].trim().slice(0, 90), match[2].trim().slice(0, 90)]);
     }
   }
 
   if (vsLine || rows.length > 0) {
-    let colA = 'Concept A';
-    let colB = 'Concept B';
+    let colA = 'หัวข้อ A';
+    let colB = 'หัวข้อ B';
     if (vsLine) {
       const parts = vsLine.replace(/comparison:?/i, '').split(/\bvs\.?\b|\bversus\b/i);
       if (parts.length >= 2) {
@@ -118,14 +118,14 @@ function extractComparisonTables(text: string, topicTitle: string): ComparisonTa
     return [
       {
         id: uid('ct'),
-        title: vsLine ? vsLine.slice(0, 60) : `${topicTitle} Comparison`,
-        columns: ['Property', colA, colB],
+        title: vsLine ? vsLine.slice(0, 60) : `ตารางเปรียบเทียบ: ${topicTitle}`,
+        columns: ['หัวข้อเปรียบเทียบ', colA, colB],
         rows:
           rows.length > 0
             ? rows
             : [
-                ['Primary Role', `Key mechanism in ${colA}`, `Key mechanism in ${colB}`],
-                ['Structure / Energy', 'Observed from source notes', 'Contrast with opposing pathway'],
+                ['บทบาทหลัก', `กลไกสำคัญของ ${colA}`, `กลไกสำคัญของ ${colB}`],
+                ['โครงสร้าง / พลังงาน', 'สรุปจากโน้ตต้นฉบับ', 'เทียบความต่างกับฝั่งตรงข้าม'],
               ],
       },
     ];
@@ -152,14 +152,14 @@ function extractFormulasFromText(
       id: uid('fm'),
       nodeId,
       subject,
-      title: 'Extracted Equation',
+      title: 'สมการที่ดึงจากเนื้อหา',
       latex: clean,
       variables: [],
-      derivationSteps: [{ step: 'Extracted from uploaded study notes. Edit to add full derivation.' }],
+      derivationSteps: [{ step: 'ดึงจากไฟล์/โน้ตที่คุณอัปโหลด กดแก้ไขเพื่อเพิ่มขั้นตอนการพิสูจน์ฉบับเต็มได้' }],
       conditionsAndTraps: [
         {
-          condition: 'Check units and sign conventions before substituting values.',
-          examTrap: 'Verify assumptions stated in the source passage.',
+          condition: 'ตรวจสอบหน่วย SI และเครื่องหมาย +/- ให้สอดคล้องกันทุกตัวก่อนแทนค่า',
+          examTrap: 'ระวังเงื่อนไขหรือข้อสมมติพิเศษที่โจทย์กำหนดในบทความ',
         },
       ],
       createdAt: Date.now(),
@@ -184,25 +184,25 @@ function extractFormulasFromText(
       id: uid('fm'),
       nodeId,
       subject,
-      title: `Relation: ${expr.split('=')[0].trim()}`,
+      title: `ความสัมพันธ์: ${expr.split('=')[0].trim()}`,
       latex: latexExpr,
       variables: [
         {
           symbol: expr.split('=')[0].trim().replace(/Δ/g, '\\Delta '),
-          name: 'Subject quantity',
-          unit: 'SI units',
+          name: 'ปริมาณที่ต้องการหา',
+          unit: 'หน่วย SI',
         },
       ],
       derivationSteps: [
         {
-          step: 'Captured automatically from your uploaded material. Expand with first-principles steps.',
+          step: 'ดึงสมการอัตโนมัติจากโน้ตที่อัปโหลด สามารถเพิ่มขั้นตอนพิสูจน์ที่มาที่ไปได้',
           latex: latexExpr,
         },
       ],
       conditionsAndTraps: [
         {
-          condition: 'Ensure consistent SI units across every term.',
-          examTrap: 'Check boundary conditions and direction signs.',
+          condition: 'ตรวจสอบความสอดคล้องของหน่วย SI ในทุกพจน์ก่อนคำนวณ',
+          examTrap: 'เช็กขอบเขตเงื่อนไขและทิศทาง +/- ทุกครั้ง',
         },
       ],
       createdAt: Date.now(),
@@ -231,7 +231,7 @@ function extractEnglishCandidates(text: string, nodeId: string): Flashcard[] {
           context: line,
           meaning: vocabMatch[2].trim(),
           synonyms: [],
-          nuance: 'Extracted from uploaded vocabulary list.',
+          nuance: 'ดึงอัตโนมัติจากรายการคำศัพท์ที่อัปโหลด',
           status: 'still_learning',
           reviewCount: 0,
           createdAt: Date.now(),
@@ -268,7 +268,7 @@ export function generateStructuredSummary(params: {
   const bigPicture =
     meaningful.length > 0
       ? meaningful.slice(0, 2).join(' ')
-      : `Structured study synthesis for ${nodeTitle}. Upload notes, PDFs, or paste textbook sections on the left to enrich this overview.`;
+      : `สรุปภาพรวมสำหรับบท "${nodeTitle}" — อัปโหลดไฟล์ PDF, รูปภาพ หรือวางโน้ตฝั่งซ้ายแล้วกด Analyze เพื่อสร้างสรุปอัตโนมัติครับ`;
 
   // Headings / paragraphs -> subtopic outline
   const paragraphs = cleanText
@@ -278,11 +278,11 @@ export function generateStructuredSummary(params: {
 
   const subtopicOutline: SubtopicOutlineItem[] = paragraphs.slice(0, 5).map((para, idx) => {
     const paraLines = para.split('\n').filter(Boolean);
-    const firstLine = paraLines[0] || `Section ${idx + 1}`;
+    const firstLine = paraLines[0] || `หัวข้อที่ ${idx + 1}`;
     const looksLikeHeading = firstLine.length < 64 && paraLines.length > 1;
     const title = looksLikeHeading
       ? `${idx + 1}. ${firstLine.replace(/^[#*\-\d.)\s]+/, '')}`
-      : `${idx + 1}. Core Concept ${idx + 1}`;
+      : `${idx + 1}. แกนเนื้อหาสำคัญที่ ${idx + 1}`;
     const body = looksLikeHeading ? paraLines.slice(1).join(' ') : para;
     return {
       id: uid('out'),
@@ -309,7 +309,7 @@ export function generateStructuredSummary(params: {
     id: uid('next'),
     label: sib.title,
     targetNodeId: sib.id,
-    rationale: `Continue along your ${subject === 'hub' ? 'A-Level' : subject} Knowledge Tree to connect ${nodeTitle} with ${sib.title}.`,
+    rationale: `ต่อยอดในสาย ${subject === 'hub' ? 'A-Level' : subject} เพื่อเชื่อมเนื้อหา "${nodeTitle}" เข้ากับ "${sib.title}"`,
   }));
 
   const summary: StructuredSummary = {
@@ -321,8 +321,8 @@ export function generateStructuredSummary(params: {
         : [
             {
               id: uid('out'),
-              title: '1. Foundation & Definitions',
-              summary: `Add study text or PDF materials on the left pane to extract subtopics for ${nodeTitle}.`,
+              title: '1. พื้นฐานและนิยามสำคัญ',
+              summary: `อัปโหลดชีท PDF หรือวางสรุปฝั่งซ้ายเพื่อดึงหัวข้อย่อยสำหรับบท ${nodeTitle}`,
             },
           ],
     whatsNext,

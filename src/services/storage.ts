@@ -194,13 +194,88 @@ function mergeCuratedLessons(snapshot: WorkspaceSnapshot): {
       visuals = { ...visuals, [nodeId]: visList };
     }
   }
-  // Upgrade initial Xylem node with inline diagram if still at legacy seed baseline
+  // Upgrade starter Xylem & starter Thai translations non-destructively (preserving highlights, strokes, takeaways)
   const seedSnap = createInitialSeedSnapshot();
+  const seedNodeMap = new Map(seedSnap.nodes.map((n) => [n.id, n]));
+  let upgradedNodeSubtitles = false;
+  nodes = nodes.map((n) => {
+    const seedNode = seedNodeMap.get(n.id);
+    if (
+      seedNode &&
+      n.updatedAt === 1766718000000 &&
+      seedNode.subtitle &&
+      !/[\u0E00-\u0E7F]/.test(n.subtitle || '') &&
+      /[\u0E00-\u0E7F]/.test(seedNode.subtitle)
+    ) {
+      upgradedNodeSubtitles = true;
+      return { ...n, subtitle: seedNode.subtitle };
+    }
+    return n;
+  });
+  if (upgradedNodeSubtitles) changed = true;
+
   const xylemExistingSrc = sources['bio-sub-xylem'];
-  if (xylemExistingSrc && xylemExistingSrc.updatedAt === 1766771000000 && !xylemExistingSrc.rawText.includes('[[fig:')) {
+  if (xylemExistingSrc && !/[\u0E00-\u0E7F]/.test(xylemExistingSrc.rawText)) {
     changed = true;
-    sources = { ...sources, 'bio-sub-xylem': seedSnap.sources['bio-sub-xylem'] };
-    summaries = { ...summaries, 'bio-sub-xylem': seedSnap.summaries['bio-sub-xylem'] };
+    const seedXylemSrc = seedSnap.sources['bio-sub-xylem'];
+    const customHighlights = xylemExistingSrc.highlights.filter((h) => !h.id.startsWith('hl-bio-'));
+    sources = {
+      ...sources,
+      'bio-sub-xylem': {
+        ...seedXylemSrc,
+        highlights: [...seedXylemSrc.highlights, ...customHighlights],
+        tickedVocabLines: xylemExistingSrc.tickedVocabLines,
+      },
+    };
+  }
+  const xylemExistingSum = summaries['bio-sub-xylem'];
+  if (!xylemExistingSum || !/[\u0E00-\u0E7F]/.test(xylemExistingSum.bigPicture)) {
+    changed = true;
+    const seedXylemSum = seedSnap.summaries['bio-sub-xylem'];
+    const customTakeaways = (xylemExistingSum?.takeaways || []).filter(
+      (t) => !['tk-bio-1', 'tk-bio-2', 'tk-bio-3'].includes(t.id)
+    );
+    summaries = {
+      ...summaries,
+      'bio-sub-xylem': {
+        ...seedXylemSum,
+        takeaways: [...seedXylemSum.takeaways, ...customTakeaways],
+      },
+    };
+  }
+
+  const engExistingSrc = sources['eng-sub-passage'];
+  if (
+    engExistingSrc &&
+    engExistingSrc.updatedAt === 1766718000000 &&
+    !/[\u0E00-\u0E7F]/.test(engExistingSrc.rawText)
+  ) {
+    changed = true;
+    const seedEngSrc = seedSnap.sources['eng-sub-passage'];
+    sources = {
+      ...sources,
+      'eng-sub-passage': {
+        ...seedEngSrc,
+        highlights: engExistingSrc.highlights.length > 0 ? engExistingSrc.highlights : seedEngSrc.highlights,
+        tickedVocabLines:
+          engExistingSrc.tickedVocabLines.length > 0
+            ? engExistingSrc.tickedVocabLines
+            : seedEngSrc.tickedVocabLines,
+      },
+    };
+  }
+  const engExistingSum = summaries['eng-sub-passage'];
+  if (!engExistingSum || !/[\u0E00-\u0E7F]/.test(engExistingSum.bigPicture)) {
+    changed = true;
+    const seedEngSum = seedSnap.summaries['eng-sub-passage'];
+    const customEngTakeaways = (engExistingSum?.takeaways || []).filter((t) => t.id !== 'tk-eng-1');
+    summaries = {
+      ...summaries,
+      'eng-sub-passage': {
+        ...seedEngSum,
+        takeaways: [...seedEngSum.takeaways, ...customEngTakeaways],
+      },
+    };
   }
 
   // Non-destructively merge A-Level Chemistry, Physics & Applied Math 1 curricula + First-Principles formulas
@@ -334,10 +409,79 @@ function mergeCuratedLessons(snapshot: WorkspaceSnapshot): {
     flashcards = [...flashcards, ...newUpskillCards];
   }
 
+  // Upgrade legacy English-only seed formulas (fm-phys-1/2, fm-chem-1, fm-math-1) to Thai
+  const starterFormulaMap = new Map(
+    seedSnap.formulas
+      .filter((f) => ['fm-phys-1', 'fm-phys-2', 'fm-chem-1', 'fm-math-1'].includes(f.id))
+      .map((f) => [f.id, f])
+  );
+  let upgradedFormulas = false;
+  formulas = formulas.map((f) => {
+    const starter = starterFormulaMap.get(f.id);
+    if (starter && !/[\u0E00-\u0E7F]/.test(f.title)) {
+      upgradedFormulas = true;
+      return { ...starter, createdAt: f.createdAt };
+    }
+    return f;
+  });
+  if (upgradedFormulas) changed = true;
+
+  // Upgrade legacy English-only starter visuals to Thai captions (preserving pinned state)
+  const legacyStarterVisualMeta: Record<string, { title: string; caption: string; attribution: string }> = {
+    'vis-bio-1': {
+      title: seedSnap.visuals['bio-sub-xylem'][0].title,
+      caption: seedSnap.visuals['bio-sub-xylem'][0].caption,
+      attribution: seedSnap.visuals['bio-sub-xylem'][0].attribution || 'Synapse Diagram Engine • กายวิภาคพืช',
+    },
+    'vis-eng-1': {
+      title: seedSnap.visuals['eng-sub-passage'][0].title,
+      caption: seedSnap.visuals['eng-sub-passage'][0].caption,
+      attribution: seedSnap.visuals['eng-sub-passage'][0].attribution || 'Synapse Diagram Engine • การวิเคราะห์วรรณกรรม',
+    },
+    'vis-phys-1': {
+      title: 'แผนภาพวัตถุอิสระบนพื้นเอียง (Inclined Plane FBD)',
+      caption:
+        'จุดสังเกตในภาพ: ดูวิธีแตกน้ำหนัก mg ออกเป็น mg sin θ (ขนานพื้นเอียง) และ mg cos θ (ตั้งฉากพื้นเอียงสมดุลกับแรง N/R)',
+      attribution: 'Synapse Diagram Engine • กลศาสตร์คลาสสิก',
+    },
+    'vis-chem-1': {
+      title: 'กราฟพลังงานปฏิกิริยาคาย/ดูดความร้อน (Enthalpy Profile)',
+      caption:
+        'จุดสังเกตในภาพ: เปรียบเทียบระดับพลังงานสารตั้งต้นกับผลิตภัณฑ์ (ΔH < 0 เมื่อคายความร้อน) และดูความสูงเนินพลังงานกระตุ้น Ea จนถึงสถานะแทรนซิชัน',
+      attribution: 'Synapse Diagram Engine • พลังงานเคมี',
+    },
+    'vis-math-1': {
+      title: 'กราฟเส้นสัมผัส เส้นตั้งฉาก และลิมิตของคอร์ด',
+      caption:
+        'จุดสังเกตในภาพ: เมื่อระยะ h → 0 เส้นตัดคอร์ดจะหมุนแนบชิดเป็นเส้นสัมผัสที่จุด P(x₁, y₁) ส่วนเส้นตั้งฉากทำมุม 90° ด้วยความชัน −1/f′(x₁)',
+      attribution: 'Synapse Diagram Engine • แคลคูลัสเชิงเรขาคณิต',
+    },
+  };
+  let upgradedVisuals = false;
+  const nextVisuals = { ...visuals };
+  for (const [nodeId, visList] of Object.entries(nextVisuals)) {
+    const updatedList = visList.map((vis) => {
+      const legacyMeta = legacyStarterVisualMeta[vis.id];
+      if (legacyMeta && !/[\u0E00-\u0E7F]/.test(vis.caption)) {
+        upgradedVisuals = true;
+        return { ...vis, ...legacyMeta };
+      }
+      if (/^What to look for:/i.test(vis.caption.trim())) {
+        upgradedVisuals = true;
+        return { ...vis, caption: vis.caption.trim().replace(/^What to look for:\s*/i, 'จุดสังเกตในภาพ: ') };
+      }
+      return vis;
+    });
+    nextVisuals[nodeId] = updatedList;
+  }
+  if (upgradedVisuals) {
+    visuals = nextVisuals;
+    changed = true;
+  }
+
   // Upgrade legacy English-only seed cards (fc-eng-1..4) with bilingual TH+EN meanings
-  const seedSnapForCards = createInitialSeedSnapshot();
   const baseCardMeaningMap = new Map(
-    seedSnapForCards.flashcards
+    seedSnap.flashcards
       .filter((c) => c.id.startsWith('fc-eng-'))
       .map((c) => [c.id, c.meaning])
   );
