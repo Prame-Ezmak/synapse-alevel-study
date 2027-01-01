@@ -154,17 +154,31 @@ export function AudioDiagnosticBanner({ className = '' }: { className?: string }
     return subscribeSpeechStatus((next) => setStatus(next));
   }, []);
 
-  if (!status || status.ok || !status.message) return null;
+  if (!status || (status.ok && !status.testSummary) || (!status.message && !status.testSummary)) {
+    return null;
+  }
+
+  const isHealthyTest = status.ok && Boolean(status.testSummary);
 
   return (
     <div
       role="status"
-      className={`rounded-xl border border-amber-400/40 bg-amber-500/12 px-3 py-2 text-[11px] text-amber-200 light:text-amber-900 space-y-1.5 ${className}`}
+      className={`rounded-xl border px-3 py-2 text-[11px] space-y-1.5 ${
+        isHealthyTest
+          ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200 light:text-emerald-900'
+          : 'border-amber-400/40 bg-amber-500/12 text-amber-200 light:text-amber-900'
+      } ${className}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-1.5 leading-relaxed">
-          <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
-          <span>{status.message}</span>
+          <AlertCircle
+            className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${isHealthyTest ? 'text-emerald-400' : 'text-amber-400'}`}
+            aria-hidden="true"
+          />
+          <div className="space-y-0.5">
+            {status.testSummary && <div className="font-semibold">{status.testSummary}</div>}
+            {status.message && <div>{status.message}</div>}
+          </div>
         </div>
         <button
           type="button"
@@ -175,7 +189,7 @@ export function AudioDiagnosticBanner({ className = '' }: { className?: string }
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-amber-300/90 light:text-amber-800">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] opacity-90">
         <span>
           เสียงในระบบ: {status.voiceCount} • EN: {status.hasEnglishVoice ? 'พร้อม' : 'ใช้ MP3'} • TH:{' '}
           {status.hasThaiVoice ? 'พร้อม' : 'ยังไม่พบ'}
@@ -188,7 +202,7 @@ export function AudioDiagnosticBanner({ className = '' }: { className?: string }
             setTesting(true);
             void runAudioSelfTest().finally(() => setTesting(false));
           }}
-          className="px-2 py-0.5 rounded-md bg-amber-400/25 hover:bg-amber-400/35 text-amber-100 light:text-amber-950 font-semibold cursor-pointer disabled:opacity-50"
+          className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 font-semibold cursor-pointer disabled:opacity-50"
         >
           {testing ? 'กำลังทดสอบ…' : 'ทดสอบเสียง'}
         </button>

@@ -23,6 +23,7 @@ export interface SpeechStatus {
   engine: 'idle' | 'mp3' | 'webspeech' | 'none';
   reason?: SpeechIssueReason;
   message?: string;
+  testSummary?: string;
   voiceCount: number;
   hasThaiVoice: boolean;
   hasEnglishVoice: boolean;
@@ -127,7 +128,13 @@ export function getSpeechCapabilities() {
   };
 }
 
-let currentIssue: { reason?: SpeechIssueReason; message?: string; engine: SpeechStatus['engine']; ok: boolean } = {
+let currentIssue: {
+  reason?: SpeechIssueReason;
+  message?: string;
+  testSummary?: string;
+  engine: SpeechStatus['engine'];
+  ok: boolean;
+} = {
   ok: true,
   engine: 'idle',
 };
@@ -141,6 +148,7 @@ export function getSpeechStatus(): SpeechStatus {
     engine: currentIssue.engine,
     reason: currentIssue.reason,
     message: currentIssue.message,
+    testSummary: currentIssue.testSummary,
     voiceCount: caps.voiceCount,
     hasThaiVoice: caps.hasThaiVoice,
     hasEnglishVoice: caps.hasEnglishVoice,
@@ -154,19 +162,32 @@ function notifyStatusListeners(): void {
 }
 
 function setSpeechStatusState(
-  next: Partial<{ ok: boolean; engine: SpeechStatus['engine']; reason?: SpeechIssueReason; message?: string }>
+  next: Partial<{
+    ok: boolean;
+    engine: SpeechStatus['engine'];
+    reason?: SpeechIssueReason;
+    message?: string;
+    testSummary?: string;
+  }>
 ): void {
   currentIssue = {
     ok: next.ok ?? currentIssue.ok,
     engine: next.engine ?? currentIssue.engine,
-    reason: next.reason,
-    message: next.message,
+    reason: 'reason' in next ? next.reason : currentIssue.reason,
+    message: 'message' in next ? next.message : currentIssue.message,
+    testSummary: 'testSummary' in next ? next.testSummary : currentIssue.testSummary,
   };
   notifyStatusListeners();
 }
 
 export function clearSpeechStatusIssue(): void {
-  setSpeechStatusState({ ok: true, engine: 'idle', reason: undefined, message: undefined });
+  setSpeechStatusState({
+    ok: true,
+    engine: 'idle',
+    reason: undefined,
+    message: undefined,
+    testSummary: undefined,
+  });
 }
 
 export function subscribeSpeechStatus(listener: (status: SpeechStatus) => void): () => void {
@@ -437,7 +458,12 @@ function playAudioUrl(
     if (finished || token !== activePlaybackToken) return;
     started = true;
     speechGestureUnlocked = true;
-    setSpeechStatusState({ ok: true, engine: 'mp3', reason: undefined, message: undefined });
+    // Keep missing_thai_voice warning visible if already flagged when only English MP3 succeeds
+    if (currentIssue.reason === 'missing_thai_voice') {
+      setSpeechStatusState({ engine: 'mp3' });
+    } else {
+      setSpeechStatusState({ ok: true, engine: 'mp3', reason: undefined, message: undefined });
+    }
     callbacks.onStart?.();
   };
 
@@ -610,7 +636,12 @@ function speakViaWebSpeech(
       if (!anyChunkStarted) {
         anyChunkStarted = true;
         speechGestureUnlocked = true;
-        setSpeechStatusState({ ok: true, engine: 'webspeech', reason: undefined, message: undefined });
+        const isThaiChunk = chunk.lang.startsWith('th');
+        if (!isThaiChunk && currentIssue.reason === 'missing_thai_voice') {
+          setSpeechStatusState({ engine: 'webspeech' });
+        } else {
+          setSpeechStatusState({ ok: true, engine: 'webspeech', reason: undefined, message: undefined });
+        }
         options.onStart?.();
       }
       if (watchdogTimer) window.clearTimeout(watchdogTimer);
@@ -824,8 +855,47 @@ export function speakAsync(
 
 export async function runAudioSelfTest(): Promise<SpeechStatus> {
   unlockAudioForGesture({ primeSpeech: true });
-  playWebAudioChime();
+  const chimeOk = playWebAudioChime();
+
+  let enEngine: SpeechStatus['engine'] = 'none';
   await speakAsync('ephemeral', { accent: loadTtsPrefs().accent, rate: 0.92 });
+  enEngine = getSpeechStatus().engine;
+
+  const caps = getSpeechCapabilities();
+  let thOk = false;
+  if (caps.hasThaiVoice || caps.voiceCount === 0) {
+    await speakAsync('ทดสอบเสียง', { lang: 'th-TH', rate: 1.0 });
+    const afterTh = getSpeechStatus();
+    thOk = afterTh.ok && afterTh.engine === 'webspeech';
+  }
+
+  const parts = [
+    `ลำโพง: ${chimeOk ? 'ทำงาน ✓' : 'ไม่พร้อม'}`,
+    `เสียง EN: ${enEngine === 'mp3' ? 'MP3 เสียงคนจริง ✓' : enEngine === 'webspeech' ? 'เสียงเครื่อง ✓' : 'ไม่ดัง ✗'}`,
+    `เสียงไทย: ${
+      thOk
+        ? 'พร้อม ✓'
+        : caps.voiceCount > 0 && !caps.hasThaiVoice
+          ? 'ไม่พบเสียงไทยในเครื่องนี้'
+          : 'ถูกบล็อก/ไม่ดัง'
+    }`,
+  ];
+
+  const hasProblem = enEngine === 'none' || !thOk;
+  const issueMsg =
+    !thOk && caps.voiceCount > 0 && !caps.hasThaiVoice
+      ? buildDiagnosticMessage('missing_thai_voice', caps)
+      : hasProblem
+        ? buildDiagnosticMessage('silent_webspeech', caps)
+        : undefined;
+
+  setSpeechStatusState({
+    ok: !hasProblem,
+    engine: enEngine,
+    reason: hasProblem ? (caps.hasThaiVoice ? 'silent_webspeech' : 'missing_thai_voice') : undefined,
+    message: issueMsg,
+    testSummary: parts.join(' • '),
+  });
   return getSpeechStatus();
 }
 
