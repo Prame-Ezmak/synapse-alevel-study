@@ -1,0 +1,200 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@custom-variant light (&:where(.light, .light *));
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --bg-canvas: #0a0d14;
+    --bg-elevated: #111622;
+    --bg-card: #171e2e;
+    --bg-card-hover: #1d263a;
+    --border-subtle: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.28);
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+    --dot-grid: rgba(148, 163, 184, 0.12);
+    --handwriting-family: 'Caveat', cursive;
+    --handwriting-scale: 1.18;
+  }
+
+  html.light {
+    color-scheme: light;
+    --bg-canvas: #f8f7f4;
+    --bg-elevated: #ffffff;
+    --bg-card: #f2efe9;
+    --bg-card-hover: #eae6dd;
+    --border-subtle: rgba(15, 23, 42, 0.1);
+    --border-strong: rgba(15, 23, 42, 0.22);
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+    --dot-grid: rgba(15, 23, 42, 0.1);
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  }
+
+  .font-editorial {
+    font-family: 'Newsreader', Georgia, serif;
+  }
+
+  .font-mono-tech {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+.hl-amber {
+  background-color: rgba(251, 191, 36, 0.28);
+  border-bottom: 1.5px solid rgba(245, 158, 11, 0.8);
+  border-radius: 2px;
+  padding: 0 2px;
+  color: inherit;
+}
+
+.hl-emerald {
+  background-color: rgba(52, 211, 153, 0.25);
+  border-bottom: 1.5px solid rgba(16, 185, 129, 0.8);
+  border-radius: 2px;
+  padding: 0 2px;
+  color: inherit;
+}
+
+.hl-sky {
+  background-color: rgba(56, 189, 248, 0.25);
+  border-bottom: 1.5px solid rgba(14, 165, 233, 0.8);
+  border-radius: 2px;
+  padding: 0 2px;
+  color: inherit;
+}
+
+.hl-rose {
+  background-color: rgba(251, 113, 133, 0.28);
+  border-bottom: 1.5px solid rgba(244, 63, 94, 0.8);
+  border-radius: 2px;
+  padding: 0 2px;
+  color: inherit;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-grid-bg {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--dot-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Handwriting Mode strictly skips KaTeX math blocks so equations remain crisp */
+.handwriting-active {
+  font-family: var(--handwriting-family), 'Caveat', cursive;
+  font-size: calc(1em * var(--handwriting-scale));
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+}
+
+.handwriting-active p,
+.handwriting-active textarea,
+.handwriting-active td,
+.handwriting-active th,
+.handwriting-active h3,
+.handwriting-active h4 {
+  font-family: var(--handwriting-family), 'Caveat', cursive;
+}
+
+.handwriting-active textarea {
+  font-size: calc(0.92rem * var(--handwriting-scale));
+  line-height: 1.45;
+}
+
+.handwriting-active .katex,
+.handwriting-active .katex *,
+.katex-keep {
+  font-family: KaTeX_Main, 'Times New Roman', serif !important;
+  font-size: 1rem !important;
+  letter-spacing: normal !important;
+}
+
+.handwriting-active .katex .mathnormal,
+.handwriting-active .katex .mathdefault {
+  font-family: KaTeX_Math, 'Times New Roman', serif !important;
+}
+
+/* Flashcard 3D flip utilities */
+.perspective-1000 {
+  perspective: 1000px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* iPad / Apple Pencil & Standalone PWA Ergonomics */
+html, body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.goodnotes-canvas {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.safe-top-bar {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.safe-bottom-area {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
