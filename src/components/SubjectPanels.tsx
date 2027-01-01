@@ -26,6 +26,7 @@ import type {
   StudyNode,
 } from '../types/study';
 import { MathBlock, RichMathText } from './MathDisplay';
+import { SpeakButton, VocabAudioControls } from './SpeakButton';
 import {
   buildEnglishChapterDecks,
   collectDescendantNodeIds,
@@ -1368,6 +1369,11 @@ export function EnglishFlashcardsPanel({
       {tab === 'review' ? (
         currentCard ? (
           <div className="space-y-3">
+            <VocabAudioControls
+              word={currentCard.word}
+              context={currentCard.context}
+              cardId={currentCard.id}
+            />
             {/* Quizlet-style Interactive Flip Card */}
             <div className="perspective-1000">
               <button
@@ -1555,6 +1561,7 @@ export function EnglishFlashcardsPanel({
                     <span className="text-sm font-bold font-editorial text-[var(--text-primary)]">
                       {card.word}
                     </span>
+                    <SpeakButton compact text={card.word} ariaLabel={`Pronounce ${card.word}`} />
                     {card.section && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/15 text-amber-300 light:text-amber-800 border border-amber-400/25">
                         {card.section}

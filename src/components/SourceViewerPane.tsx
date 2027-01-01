@@ -30,6 +30,7 @@ import { parsePdfBuffer, renderPdfPageToCanvas } from '../services/pdfParser';
 import { GoodNotesPad } from './GoodNotesPad';
 import { InlineFigureCard } from './DiagramRenderer';
 import { InkAnnotationOverlay } from './InkAnnotationOverlay';
+import { SpeakButton } from './SpeakButton';
 
 type SourceBlock =
   | { type: 'text'; text: string }
@@ -618,6 +619,13 @@ export function SourceViewerPane({
               />
             ))}
             <div className="w-px h-4 bg-slate-700 mx-1" />
+            <SpeakButton
+              compact
+              text={selectionPopup.text}
+              label="Speak"
+              ariaLabel="Pronounce selected text"
+              className="!bg-slate-800 !text-sky-300 !border-slate-700 hover:!bg-slate-700"
+            />
             <button
               type="button"
               onClick={() => {
@@ -875,14 +883,17 @@ export function SourceViewerPane({
                             {item.fullLine.replace(/^[-•*\s]+/, '')}
                           </span>
                         </label>
-                        <button
-                          type="button"
-                          onClick={() => onSaveToFlashcards(item.word, item.fullLine)}
-                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 cursor-pointer"
-                        >
-                          <BookmarkPlus className="w-3 h-3" aria-hidden="true" />
-                          Save
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <SpeakButton compact text={item.word} ariaLabel={`Pronounce ${item.word}`} />
+                          <button
+                            type="button"
+                            onClick={() => onSaveToFlashcards(item.word, item.fullLine)}
+                            className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 cursor-pointer"
+                          >
+                            <BookmarkPlus className="w-3 h-3" aria-hidden="true" />
+                            Save
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

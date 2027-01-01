@@ -35,6 +35,7 @@ import {
 } from '../services/spacedRepetition';
 import { buildDailyMixedQuiz } from '../services/quizEngine';
 import { RichMathText } from './MathDisplay';
+import { VocabAudioControls } from './SpeakButton';
 
 interface StudyPlannerModalProps {
   nodes: StudyNode[];
@@ -349,6 +350,11 @@ export function StudyPlannerModal({
 
               {currentVocabCard ? (
                 <div className="space-y-3">
+                  <VocabAudioControls
+                    word={currentVocabCard.word}
+                    context={currentVocabCard.context}
+                    cardId={currentVocabCard.id}
+                  />
                   <button
                     type="button"
                     onClick={() => setFlipped((f) => !f)}

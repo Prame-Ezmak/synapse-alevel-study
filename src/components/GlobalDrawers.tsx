@@ -25,6 +25,7 @@ import {
   type Sm2Grade,
 } from '../services/spacedRepetition';
 import { MathBlock, RichMathText } from './MathDisplay';
+import { VocabAudioControls } from './SpeakButton';
 
 interface GlobalFormulaVaultModalProps {
   formulas: FormulaEntry[];
@@ -410,6 +411,11 @@ export function GlobalFlashcardsModal({
 
         {card ? (
           <>
+            <VocabAudioControls
+              word={card.word}
+              context={card.context}
+              cardId={card.id}
+            />
             <button
               type="button"
               onClick={() => setFlipped((f) => !f)}

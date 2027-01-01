@@ -18,6 +18,7 @@ import {
   type PendingDrill,
 } from '../services/studyAssistant';
 import { RichMathText } from './MathDisplay';
+import { SpeakButton } from './SpeakButton';
 
 interface StudyAssistantDrawerProps {
   snapshot: WorkspaceSnapshot;
@@ -309,16 +310,24 @@ export function StudyAssistantDrawer({
                         <Sparkles className="w-2.5 h-2.5 text-violet-400" aria-hidden="true" />
                         {msg.modeLabel}
                       </span>
-                      {msg.canPin && onPinToTakeaways && (
-                        <button
-                          type="button"
-                          onClick={() => handlePinReply(msg)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 light:text-amber-800 hover:bg-amber-500/25 font-medium cursor-pointer"
-                        >
-                          <Pin className="w-2.5 h-2.5" aria-hidden="true" />
-                          {pinnedId === msg.id ? 'Pinned!' : 'Pin to Takeaways'}
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        <SpeakButton
+                          compact
+                          text={msg.content}
+                          label="ฟัง"
+                          ariaLabel="Read tutor explanation aloud"
+                        />
+                        {msg.canPin && onPinToTakeaways && (
+                          <button
+                            type="button"
+                            onClick={() => handlePinReply(msg)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 light:text-amber-800 hover:bg-amber-500/25 font-medium cursor-pointer"
+                          >
+                            <Pin className="w-2.5 h-2.5" aria-hidden="true" />
+                            {pinnedId === msg.id ? 'Pinned!' : 'Pin to Takeaways'}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
